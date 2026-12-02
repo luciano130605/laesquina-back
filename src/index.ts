@@ -1,0 +1,60 @@
+import { createServer } from 'node:http'
+import { allowedOrigins, env, mpMode, pushEnabled } from './config/env.js'
+import { closeDb, connectDb } from './db/mongo.js'
+import { logger } from './lib/logger.js'
+import { attachRealtime, closeRealtime } from './realtime/hub.js'
+import { createApp } from './app.js'
+import { seedIfEmpty } from './scripts/seedData.js'
+import { assignScheduledForToday, syncShifts } from './services/cooks.js'
+import { announceScheduledOnBoard } from './services/orders.js'
+
+async function main() {
+  await connectDb()
+  // Con la base en memoria arrancamos con el menú de ejemplo y un usuario de prueba.
+  if (env.MONGODB_URI === 'memory') await seedIfEmpty({ demoAdmin: true })
+
+  const server = createServer(createApp())
+  attachRealtime(server)
+  // Que una conexión lenta no quede colgada para siempre.
+  server.requestTimeout = 30_000
+  server.headersTimeout = 35_000
+
+  // Cada minuto: los pedidos de hoy sin nadie asignado (por ejemplo, los que se pagaron ayer
+  // para retirar hoy) se reparten entre los que están en turno.
+  setInterval(() => {
+    // Turnos con horario: entran y salen solos.
+    syncShifts().catch((e) => logger.error({ err: e }, 'No se pudieron actualizar los turnos'))
+    assignScheduledForToday().catch((e) => logger.error({ err: e }, 'No se pudieron repartir los pedidos sin asignar'))
+  }, 60_000).unref()
+
+  // Cada 30 segundos: los pedidos para más tarde que ya entran en el llamador (10 min antes).
+  setInterval(() => {
+    announceScheduledOnBoard().catch((e) => logger.error({ err: e }, 'No se pudo actualizar el llamador'))
+  }, 30_000).unref()
+
+  syncShifts().catch(() => {})
+
+  server.listen(env.PORT, () => {
+    logger.info(
+      { port: env.PORT, origins: [...allowedOrigins], mercadoPago: mpMode(), push: pushEnabled() },
+      `La Esquina API escuchando en http://localhost:${env.PORT}`,
+    )
+  })
+
+  // Railway manda SIGTERM al redeployar: cerramos prolijo.
+  const shutdown = (signal: string) => {
+    logger.info({ signal }, 'Cerrando…')
+    closeRealtime()
+    server.close(() => {
+      closeDb().finally(() => process.exit(0))
+    })
+    setTimeout(() => process.exit(1), 10_000).unref()
+  }
+  process.on('SIGTERM', () => shutdown('SIGTERM'))
+  process.on('SIGINT', () => shutdown('SIGINT'))
+}
+
+main().catch((e) => {
+  logger.fatal({ err: e }, 'No se pudo arrancar el servidor')
+  process.exit(1)
+})

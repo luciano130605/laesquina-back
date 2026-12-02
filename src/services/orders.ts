@@ -1,0 +1,335 @@
+import { randomUUID } from 'node:crypto'
+import { randomInt } from 'node:crypto'
+import { env, mpAvailable, mpMode } from '../config/env.js'
+import { col, COLLECTIONS, fromDoc, fromDocs } from '../db/mongo.js'
+import { dayKeyAR, nowIso } from '../lib/dates.js'
+import { badRequest, conflict, HttpError, notFound } from '../lib/errors.js'
+import { logger } from '../lib/logger.js'
+import { broadcast } from '../realtime/hub.js'
+import { isShopOpen } from '../shared/hours.js'
+import { boardPromos, freezeLines, sandwichCount } from '../shared/pricing.js'
+import { ALLOWED_FROM, BOARD_LEAD_MINUTES, inKitchen, isForLater, statusConflict } from '../shared/types.js'
+import type { Board, CartLine, KitchenInfo, Order, OrderStatus, PaidVia, PayMethod, PublicOrder, PushSubscriptionJSON, RatingInput, Shop } from '../shared/types.js'
+import { getCatalog } from './catalog.js'
+import { autoAssign } from './cooks.js'
+import { createPreference, getPayment, type MpPayment } from './mercadopago.js'
+import { sendPush } from './push.js'
+import { getShop } from './shop.js'
+import { checkSlot, dayOf, schedulingOf } from './slots.js'
+
+type OrderDoc = Order & { pushSubs?: PushSubscriptionJSON[]; mp?: { preferenceId?: string; url?: string; paymentId?: string; status?: string } }
+
+export async function orderById(id: string): Promise<OrderDoc> {
+  const o = fromDoc<OrderDoc>(await col(COLLECTIONS.orders).findOne({ _id: id }))
+  if (!o) throw notFound('No existe el pedido')
+  return o
+}
+
+/** Para la caja y la cocina: sin las suscripciones push ni datos de Mercado Pago. */
+function staffOrder(o: OrderDoc): Order {
+  const { pushSubs: _p, mp: _m, ...rest } = o
+  return rest
+}
+
+// ---------- Crear ----------
+
+/**
+ * Crea el pedido: valida, calcula el precio con el catálogo actual y le da número.
+ * Con `pickupAt` es para retirar más tarde: se puede pedir aunque el local esté cerrado
+ * (si el horario elegido es válido) y se paga en el momento con Mercado Pago.
+ */
+export async function placeOrder(customerName: string, note: string, lines: CartLine[], pickupAt: string | null = null): Promise<Order> {
+  const catalog = await getCatalog()
+  if (pickupAt && !mpAvailable()) throw badRequest('Los pedidos para más tarde se pagan con Mercado Pago, que no está disponible ahora.')
+  if (!pickupAt && !isShopOpen(catalog.shop)) throw badRequest('El local está cerrado')
+  // Antispam: no más de 40 pedidos sin pagar en 15 minutos.
+  const recent = await col(COLLECTIONS.orders).countDocuments({
+    status: 'pending', createdAt: { $gt: new Date(Date.now() - 15 * 60_000).toISOString() },
+  })
+  if (recent >= 40) throw new HttpError(429, 'Hay muchos pedidos sin pagar. Probá en unos minutos o pedí en la caja.')
+
+  // El precio lo calcula el servidor con el catálogo actual (valida reglas y stock).
+  let frozen
+  try {
+    frozen = freezeLines(catalog, lines)
+  } catch (e) {
+    throw badRequest((e as Error).message)
+  }
+
+  if (pickupAt) pickupAt = await checkSlot(catalog.shop, pickupAt, sandwichCount(frozen.lines))
+
+  // Número correlativo del día de servicio (el del retiro), atómico aunque entren dos a la vez.
+  const day = pickupAt ? dayOf(Date.parse(pickupAt)) : dayKeyAR()
+  const counter = await col(COLLECTIONS.counters).findOneAndUpdate(
+    { _id: `orders:${day}` },
+    { $inc: { seq: 1 } },
+    { upsert: true, returnDocument: 'after' },
+  )
+  const order: Order = {
+    id: randomUUID(), number: (counter?.seq as number) ?? 1, customerName, note,
+    lines: frozen.lines, total: frozen.total, status: 'pending', createdAt: nowIso(),
+    paidAt: null, paidVia: null, payMethod: null, readyAt: null, pickupAt, queuedAt: null, day,
+    cookId: null, cookName: null, assignedAt: null, transfers: [],
+    rating: null, ratingTags: [], ratingComment: '', ratedAt: null,
+  }
+  const { id, ...rest } = order
+  await col(COLLECTIONS.orders).insertOne({ _id: id, ...rest })
+  broadcast('changed')
+  return order
+}
+
+const isToday = (o: Pick<Order, 'day'>) => !o.day || o.day <= dayKeyAR()
+
+// ---------- Cambiar de estado ----------
+
+/** Cambia el estado solo si el pedido sigue como lo leímos (evita pisarse con otro dispositivo). */
+export async function moveOrder(order: OrderDoc, status: OrderStatus, extra: Record<string, unknown> = {}) {
+  if (!ALLOWED_FROM[status].includes(order.status)) throw conflict(statusConflict(order.status))
+  const stamp: Record<string, unknown> = {}
+  const now = nowIso()
+  if (status === 'paid' && order.status === 'pending') {
+    stamp.paidAt = now // el "Deshacer" de la cocina no reinicia el reloj
+    stamp.queuedAt = now // a la cocina va ya (los programados también, con su horario a la vista)
+  }
+  if (status === 'ready') stamp.readyAt = now
+  if (status === 'delivered') stamp.deliveredAt = now
+  if (status === 'cancelled') stamp.cancelledAt = now
+  const r = await col(COLLECTIONS.orders).updateOne({ _id: order.id, status: order.status }, { $set: { status, ...stamp, ...extra } })
+  if (r.matchedCount === 0) throw conflict(statusConflict((await orderById(order.id)).status))
+  // Se asigna ya, salvo que sea para otro día (ese día lo toma el reparto automático).
+  if (status === 'paid' && !order.cookId && isToday(order)) await autoAssign({ ...order, status })
+  broadcast('changed')
+  if (status === 'ready') void pushReady(order)
+}
+
+export async function staffSetStatus(id: string, status: OrderStatus, method?: PayMethod) {
+  const o = await orderById(id)
+  await moveOrder(o, status, status === 'paid' && o.status === 'pending' ? { paidVia: 'caja' satisfies PaidVia, payMethod: method ?? null } : {})
+}
+
+export async function cancelByCustomer(id: string) {
+  const o = await orderById(id)
+  if (o.status === 'cancelled') return
+  if (o.status !== 'pending') throw conflict('Ya está pagado: si querés cancelarlo, hablá con la caja.')
+  await moveOrder(o, 'cancelled')
+}
+
+export async function confirmPickup(id: string) {
+  const o = await orderById(id)
+  if (o.status === 'delivered') return
+  if (o.status !== 'ready') throw conflict('Todavía no está listo.')
+  await moveOrder(o, 'delivered')
+}
+
+export async function rateOrder(id: string, input: RatingInput) {
+  const o = await orderById(id)
+  if (!['ready', 'delivered'].includes(o.status)) throw badRequest('Podés calificar cuando el pedido esté listo')
+  const r = await col(COLLECTIONS.orders).updateOne(
+    { _id: o.id, rating: null },
+    { $set: { rating: input.rating, ratingTags: input.tags, ratingComment: input.comment, ratedAt: nowIso() } },
+  )
+  if (r.matchedCount === 0) throw conflict('Este pedido ya fue calificado')
+  broadcast('changed', { staffOnly: true })
+}
+
+// ---------- Push ----------
+
+async function pushReady(order: OrderDoc) {
+  try {
+    const fresh = await orderById(order.id)
+    const subs = fresh.pushSubs ?? []
+    if (!subs.length) return
+    const shop = await getShop()
+    const gone = await sendPush(subs, {
+      title: `¡Tu pedido #${order.number} está listo!`,
+      body: `Retiralo en el mostrador de ${shop.name}, ${order.customerName}.`,
+      url: `/pedido/${order.id}`,
+      tag: `pedido-${order.id}`,
+      vibrate: shop.clientVibrate !== false,
+      silent: shop.clientSound === false && shop.clientVibrate === false,
+    })
+    if (gone.length) await col(COLLECTIONS.orders).updateOne({ _id: order.id }, { $set: { pushSubs: subs.filter((s) => !gone.includes(s.endpoint)) } })
+  } catch (e) {
+    logger.warn({ err: e }, 'pushReady')
+  }
+}
+
+export async function savePushSubscription(id: string, sub: PushSubscriptionJSON) {
+  const o = await orderById(id)
+  if (['delivered', 'cancelled'].includes(o.status)) throw badRequest('Este pedido ya terminó')
+  // Como mucho 3 dispositivos por pedido; si ya estaba, se reemplaza.
+  const subs = (o.pushSubs ?? []).filter((x) => x.endpoint !== sub.endpoint).slice(-2)
+  await col(COLLECTIONS.orders).updateOne({ _id: o.id }, { $set: { pushSubs: [...subs, sub] } })
+  if (o.status === 'ready') void pushReady(o)
+}
+
+// ---------- Lecturas ----------
+
+async function kitchenInfo(shop: Shop): Promise<KitchenInfo> {
+  const prep = schedulingOf(shop).prepMinutes
+  const day = dayKeyAR()
+  const [paid, done] = await Promise.all([
+    col(COLLECTIONS.orders).find({ day, status: 'paid' }).toArray(),
+    col(COLLECTIONS.orders).find({ day, status: { $in: ['ready', 'delivered'] } }, { sort: { readyAt: -1 }, limit: 10 }).toArray(),
+  ])
+  return {
+    minutesPerSandwich: shop.minutesPerSandwich,
+    // Los programados para más tarde no demoran a los que piden ahora.
+    paid: fromDocs<Order>(paid).filter((o) => o.paidAt && inKitchen(o) && !isForLater(o, prep)).map((o) => ({ id: o.id, paidAt: o.paidAt!, sandwiches: sandwichCount(o.lines) })),
+    done: fromDocs<Order>(done).filter((o) => o.paidAt && o.readyAt).map((o) => ({ paidAt: o.paidAt!, readyAt: o.readyAt!, sandwiches: sandwichCount(o.lines) })),
+  }
+}
+
+/** Lo que ve el cliente: sin quién lo arma internamente, pases ni datos de pago. */
+export async function publicOrder(id: string): Promise<PublicOrder | null> {
+  const doc = await col(COLLECTIONS.orders).findOne({ _id: id })
+  if (!doc) return null
+  const o = fromDoc<OrderDoc>(doc)!
+  const { pushSubs, mp: _mp, cookId: _c, transfers: _t, ...rest } = o
+  const s = await getShop()
+  return {
+    ...rest,
+    pushCount: pushSubs?.length ?? 0,
+    shop: {
+      name: s.name, accent: s.accent, logoUrl: s.logoUrl ?? null, instagram: s.instagram ?? '', googleReviewUrl: s.googleReviewUrl ?? '',
+      clientSound: s.clientSound !== false, clientVibrate: s.clientVibrate !== false, mercadoPago: mpAvailable(), mercadoPagoTest: mpMode() === 'simulado', address: s.address,
+    },
+    kitchen: await kitchenInfo(s),
+  }
+}
+
+export async function board(): Promise<Board> {
+  const catalog = await getCatalog()
+  const s = catalog.shop
+  const today = fromDocs<Order>(await col(COLLECTIONS.orders).find({ day: dayKeyAR(), status: { $in: ['paid', 'ready'] } }).toArray())
+  const pick = (o: Order) => ({ number: o.number, customerName: o.customerName })
+  return {
+    shop: { name: s.name, accent: s.accent, logoUrl: s.logoUrl ?? null, tv: s.tv, isOpen: s.isOpen, schedule: s.schedule, muted: !!s.muted },
+    promos: boardPromos(catalog),
+    // En la tele, los programados aparecen "en preparación" 10 minutos antes de su horario.
+    preparing: today.filter((o) => inKitchen(o) && !isForLater(o, BOARD_LEAD_MINUTES)).sort((a, b) => a.number - b.number).map(pick),
+    ready: today.filter((o) => o.status === 'ready').sort((a, b) => (b.readyAt ?? '').localeCompare(a.readyAt ?? '')).map(pick),
+  }
+}
+
+export async function todayOrders(): Promise<Order[]> {
+  // Los de hoy, más los programados para los próximos días (para que la caja los vea).
+  const [today, later] = await Promise.all([
+    col(COLLECTIONS.orders).find({ day: dayKeyAR() }, { sort: { number: 1 } }).toArray(),
+    col(COLLECTIONS.orders).find({ day: { $gt: dayKeyAR() }, status: { $in: ['pending', 'paid'] } }, { sort: { pickupAt: 1 }, limit: 200 }).toArray(),
+  ])
+  return fromDocs<OrderDoc>([...today, ...later]).map(staffOrder)
+}
+
+export async function ordersBetween(startIso: string, endIso: string): Promise<Order[]> {
+  const docs = await col(COLLECTIONS.orders)
+    .find({ createdAt: { $gte: startIso, $lt: endIso } }, { sort: { createdAt: 1 }, limit: 5000, projection: { pushSubs: 0, mp: 0 } })
+    .toArray()
+  return fromDocs<OrderDoc>(docs).map(staffOrder)
+}
+
+export async function ratings(): Promise<Order[]> {
+  const docs = await col(COLLECTIONS.orders).find({ rating: { $ne: null } }, { sort: { ratedAt: -1 }, limit: 300 }).toArray()
+  return fromDocs<OrderDoc>(docs).map(staffOrder)
+}
+
+// ---------- Mercado Pago ----------
+
+/** El cliente quiere pagar desde el celular: creamos (o reusamos) el link de pago. */
+export async function startMpCheckout(id: string): Promise<{ url: string }> {
+  if (!mpAvailable()) throw new HttpError(503, 'El pago con Mercado Pago no está disponible. Pagá en la caja.')
+  const o = await orderById(id)
+  if (o.status !== 'pending') throw conflict(o.status === 'cancelled' ? 'Este pedido está cancelado.' : 'Este pedido ya está pagado.')
+  // Sin token (solo en localhost): checkout de prueba propio, no se cobra nada.
+  // Ruta relativa: funciona igual en localhost, en la red local o por un túnel.
+  if (mpMode() === 'simulado') return { url: `/pago-prueba/${o.id}` }
+  if (o.mp?.url) return { url: o.mp.url }
+  const shop = await getShop()
+  let pref
+  try {
+    pref = await createPreference({
+      orderId: o.id,
+      number: o.number,
+      title: `${shop.name} · Pedido #${o.number}`,
+      amount: o.total,
+      returnUrl: `${env.FRONT_URL}/pedido/${o.id}?mp=1`,
+      notificationUrl: `${env.API_URL}/webhooks/mercadopago`,
+    })
+  } catch (e) {
+    logger.error({ err: e }, 'No se pudo crear la preferencia de MP')
+    throw new HttpError(502, 'No pudimos conectar con Mercado Pago. Probá de nuevo o pagá en la caja.')
+  }
+  await col(COLLECTIONS.orders).updateOne({ _id: o.id }, { $set: { mp: { preferenceId: pref.preferenceId, url: pref.url } } })
+  return { url: pref.url }
+}
+
+/**
+ * Aplica lo que dice Mercado Pago sobre un pago. Es idempotente: el webhook y la vuelta
+ * del cliente pueden llegar los dos, y en cualquier orden.
+ */
+export async function applyMpPayment(p: MpPayment) {
+  const orderId = p.external_reference
+  if (!orderId) return
+  const o = await orderById(orderId).catch(() => null)
+  if (!o) return
+  // Registro de cada pago que vimos (auditoría).
+  await col(COLLECTIONS.mpPayments).updateOne(
+    { _id: String(p.id) },
+    { $set: { orderId, status: p.status, amount: p.transaction_amount, currency: p.currency_id, seenAt: nowIso() } },
+    { upsert: true },
+  )
+  await col(COLLECTIONS.orders).updateOne({ _id: o.id }, { $set: { mp: { ...o.mp, paymentId: String(p.id), status: p.status } } })
+  if (p.status !== 'approved') return
+  // El monto y la moneda tienen que coincidir con el pedido.
+  if (p.currency_id !== 'ARS' || Math.abs(p.transaction_amount - o.total) > 0.5) {
+    logger.error({ orderId, amount: p.transaction_amount, total: o.total }, 'MP: el monto no coincide, no se marca como pagado')
+    return
+  }
+  if (o.status === 'pending') {
+    await moveOrder(o, 'paid', { paidVia: 'mp' satisfies PaidVia, payMethod: 'mp' satisfies PayMethod }).catch((e) => logger.warn({ err: e }, 'MP: no se pudo marcar pagado'))
+  } else if (o.status === 'cancelled') {
+    // Pagó después de cancelar o de que venciera: lo reactivamos, ya está pago.
+    const r = await col(COLLECTIONS.orders).updateOne(
+      { _id: o.id, status: 'cancelled' },
+      { $set: { status: 'paid', paidAt: nowIso(), paidVia: 'mp', payMethod: 'mp', cancelledAt: null, queuedAt: nowIso() } },
+    )
+    if (r.matchedCount) {
+      if (isToday(o)) await autoAssign({ ...o, status: 'paid' })
+      broadcast('changed')
+      logger.warn({ orderId }, 'MP: pedido cancelado que se pagó; se reactivó')
+    }
+  }
+}
+
+/** Pago simulado (solo sin token y fuera de producción): aprueba o rechaza como lo haría Mercado Pago. */
+export async function simulateMpPayment(id: string, result: 'approved' | 'rejected') {
+  if (mpMode() !== 'simulado') throw new HttpError(404, 'No existe esa ruta')
+  const o = await orderById(id)
+  await applyMpPayment({ id: randomInt(1e9, 9e9), status: result, external_reference: o.id, transaction_amount: o.total, currency_id: 'ARS' })
+}
+
+/** Al volver del checkout: consultamos el pago a Mercado Pago (no al navegador). */
+export async function confirmMpReturn(id: string, paymentId: string) {
+  const o = await orderById(id)
+  if (mpMode() !== 'real' || o.status !== 'pending') return
+  const p = await getPayment(paymentId).catch(() => null)
+  if (p && p.external_reference === o.id) await applyMpPayment(p)
+}
+
+// ---------- Llamador: los programados que entran a "en preparación" ----------
+
+/** Los que ya se avisaron (para no mandar el aviso cada vez). */
+const shownOnBoard = new Set<string>()
+
+/**
+ * Lo llama el servidor cada 30 segundos: si a un pedido para más tarde le llegó su hora de
+ * aparecer en el llamador (10 min antes), avisa para que la tele se actualice sola.
+ * Devuelve cuántos entraron.
+ */
+export async function announceScheduledOnBoard(now = Date.now()) {
+  const docs = fromDocs<Order>(await col(COLLECTIONS.orders).find({ day: dayKeyAR(), status: 'paid' }).toArray())
+  const due = docs.filter((o) => o.pickupAt && !shownOnBoard.has(o.id) && !isForLater(o, BOARD_LEAD_MINUTES, now))
+  for (const o of due) shownOnBoard.add(o.id)
+  if (due.length) broadcast('changed')
+  return due.length
+}
