@@ -96,28 +96,29 @@ test/                  tests con supertest
 - `helmet`, límites por IP (general, login y pedidos), logs sin cookies ni contraseñas, errores sin detalles internos.
 - Secretos solo en variables de entorno. `.env` está en `.gitignore`.
 
-## Deploy en Railway
+## Deploy en Northflank
 
-1. **MongoDB Atlas**: creá un proyecto nuevo para La Esquina y su cluster. En *Network Access* agregá `0.0.0.0/0` (Railway no tiene IP fija). Copiá la URL de conexión.
-2. **Railway** → *New project* → *Deploy from GitHub repo* → `laesquina-back`. `railway.json` ya define build, start y health check.
-3. **Variables** (Settings → Variables):
+La API corre en **Northflank** (plan Sandbox, gratis y siempre encendido) con el `Dockerfile` del repo. Cada push a `main` que pasa el CI se despliega solo.
+
+1. **MongoDB Atlas**: proyecto `laesquina`, cluster gratis en São Paulo, usuario `laesquina-api` y acceso de red `0.0.0.0/0` (Northflank no tiene IP fija).
+2. **Northflank** → *Create service* → *Combined service* → repo `laesquina-back`, rama `main`, build con **Dockerfile**. Puerto `3000` (HTTP, público). Health check: `GET /health`.
+3. **Variables** (Environment → Runtime variables):
 
    | Variable | Valor |
-   |---|---|
+   | --- | --- |
    | `NODE_ENV` | `production` |
-   | `MONGODB_URI` | URL de Atlas |
+   | `MONGODB_URI` | URL de Atlas (con la contraseña) |
    | `MONGODB_DB` | `laesquina` |
    | `FRONT_URL` | `https://laesquina.lucianodelapena.com` |
    | `API_URL` | `https://api.laesquina.lucianodelapena.com` |
-   | `MP_ACCESS_TOKEN` | Access Token **de prueba** del negocio |
-   | `MP_WEBHOOK_SECRET` | Clave secreta del webhook (Mercado Pago → Tus integraciones → Webhooks) |
-   | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | Salida de `npm run vapid` |
+   | `MP_ACCESS_TOKEN` / `MP_WEBHOOK_SECRET` | credenciales de prueba de Mercado Pago (opcional) |
+   | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | `npm run vapid` (opcional, para las notificaciones) |
 
-4. **Dominio**: en Railway → Settings → Networking → *Custom domain* `api.laesquina.lucianodelapena.com`. Agregá en tu DNS el `CNAME` que te indica.
-5. **Primer usuario** (desde tu compu, con `MONGODB_URI` de Atlas en el `.env`): `npm run seed` y `npm run create-admin -- dueño@mail.com "Nombre"`.
+4. **Dominio**: en Northflank, *Domains* → agregar `lucianodelapena.com` (verificación TXT) y el subdominio `api.laesquina`, enlazado al puerto 3000. En el DNS (DonWeb), el `CNAME` que indica Northflank.
+5. **Primer usuario** (desde tu compu, con la URL de Atlas en el `.env`): `npm run seed` y `npm run create-admin -- dueño@mail.com "Nombre"`.
 6. En Mercado Pago, la URL del webhook es `https://api.laesquina.lucianodelapena.com/webhooks/mercadopago` (evento *Pagos*).
 
-> Corré **una sola réplica**: los avisos del WebSocket salen del mismo proceso. Para escalar a varias, habría que sumar Redis pub/sub.
+`railway.json` queda por si algún día se pasa a Railway.
 
 ## Código compartido
 
