@@ -32,6 +32,16 @@ Si además querés la API por su propio túnel (puerto 3000), también funciona,
 | `npm run seed` | Carga el menú de ejemplo si la base está vacía |
 | `npm run vapid` | Genera las claves para las notificaciones push |
 
+
+## Pruebas
+
+```bash
+npm test          # la suite de pruebas
+npm run check     # todo lo que corre antes de cada commit (tipos y pruebas)
+```
+
+Hay un **hook de git** (husky) que corre `npm run check` antes de cada `git commit`: si algo falla, el commit no se hace. Se activa solo con `npm install`. En GitHub, el mismo control corre en cada push y en cada PR (Actions → CI).
+
 ## Estructura
 
 ```

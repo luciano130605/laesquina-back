@@ -15,7 +15,10 @@
     "test": "vitest run",
     "create-admin": "tsx --env-file-if-exists=.env src/scripts/create-admin.ts",
     "seed": "tsx --env-file-if-exists=.env src/scripts/seed.ts",
-    "vapid": "tsx src/scripts/vapid.ts"
+    "vapid": "tsx src/scripts/vapid.ts",
+    "test:watch": "vitest",
+    "check": "npm run typecheck && npm test",
+    "prepare": "husky"
   },
   "dependencies": {
     "cookie-parser": "^1.4.7",
@@ -38,6 +41,7 @@
     "@types/supertest": "^7.2.1",
     "@types/web-push": "^3.6.4",
     "@types/ws": "^8.18.2",
+    "husky": "^9.1.7",
     "pino-pretty": "^13.2.0",
     "supertest": "^7.3.2",
     "tsx": "^4.23.15",

@@ -1,0 +1,3 @@
+# Antes de cada commit: tipos y la suite de pruebas (con la base en memoria, no toca Atlas).
+# Si algo falla, el commit no se hace. (Para saltearlo en un apuro: git commit --no-verify)
+npm run check
