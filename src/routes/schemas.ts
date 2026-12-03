@@ -22,6 +22,14 @@ export const loginSchema = z.object({
   password: z.string().min(1, 'Falta la contraseña').max(200),
 })
 
+export const MIN_PASSWORD = 10
+
+export const credentialsSchema = z.object({
+  currentPassword: z.string().min(1, 'Falta la contraseña actual').max(200),
+  email: z.string().trim().toLowerCase().email('Email inválido').max(120),
+  password: z.string().min(MIN_PASSWORD, `La contraseña nueva tiene que tener al menos ${MIN_PASSWORD} caracteres`).max(200),
+})
+
 // ---------- Pedidos ----------
 
 const who = z.string().trim().max(40).optional()

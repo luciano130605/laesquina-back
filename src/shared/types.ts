@@ -319,7 +319,8 @@ export const GROUP_MAX_ITEMS = 60
 
 // ---------- Panel ----------
 
-export type Session = { email: string; name: string }
+/** `mustChange`: cuenta temporal que tiene que cambiar correo y contraseña antes de usar el panel. */
+export type Session = { email: string; name: string; mustChange?: boolean }
 
 /** Estadísticas de un período (para la pestaña "Equipo"). */
 export type CookStats = {

@@ -49,7 +49,8 @@ export async function createSession(userId: string, meta: { ip?: string; userAge
   return token
 }
 
-export type AuthUser = { id: string; email: string; name: string; role: 'admin' }
+/** `mustChange`: cuenta temporal; hasta cambiar correo y contraseña no puede usar el panel. */
+export type AuthUser = { id: string; email: string; name: string; role: 'admin'; mustChange: boolean }
 
 export async function userFromToken(token: string | undefined): Promise<AuthUser | null> {
   if (!token || token.length > 100) return null
@@ -57,11 +58,17 @@ export async function userFromToken(token: string | undefined): Promise<AuthUser
   if (!s || new Date(s.expiresAt).getTime() < Date.now()) return null
   const u = await col(COLLECTIONS.users).findOne({ _id: s.userId })
   if (!u || u.disabled) return null
-  return { id: u._id, email: u.email, name: u.name ?? '', role: 'admin' }
+  return { id: u._id, email: u.email, name: u.name ?? '', role: 'admin', mustChange: !!u.mustChange }
 }
 
 export async function destroySession(token: string | undefined) {
   if (token) await col(COLLECTIONS.sessions).deleteOne({ _id: hashToken(token) })
+}
+
+/** Cierra todas las sesiones del usuario menos la actual. */
+export async function destroyOtherSessions(userId: string, keepToken: string | undefined) {
+  const keep = keepToken ? hashToken(keepToken) : ''
+  await col(COLLECTIONS.sessions).deleteMany({ userId, _id: { $ne: keep } })
 }
 
 export function sessionCookieOptions(): CookieOptions {

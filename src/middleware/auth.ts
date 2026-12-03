@@ -23,5 +23,6 @@ export async function loadUser(req: Request, _res: Response, next: NextFunction)
 export function requireAdmin(req: Request, _res: Response, next: NextFunction) {
   if (!req.user) return next(new HttpError(401, 'Tenés que iniciar sesión'))
   if (req.user.role !== 'admin') return next(new HttpError(403, 'No tenés permiso para esto'))
+  if (req.user.mustChange) return next(new HttpError(403, 'Primero cambiá el correo y la contraseña'))
   next()
 }
