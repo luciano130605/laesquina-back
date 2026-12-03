@@ -171,7 +171,7 @@ function freezeOptions(catalog: Catalog, optionIds: string[]): FrozenOption[] {
 export function freezeLines(catalog: Catalog, lines: CartLine[]): { lines: OrderLine[]; total: number } {
   const out: OrderLine[] = []
   for (const l of lines) {
-    const who = l.who ? { who: l.who } : {}
+    const who = { ...(l.who ? { who: l.who } : {}), ...(l.type !== 'product' && l.reward ? { reward: true } : {}) }
     if (l.type === 'sandwich') {
       const err = validateSandwich(catalog.groups, catalog.options, l.optionIds)
       if (err) throw new Error(err)

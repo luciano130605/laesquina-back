@@ -74,6 +74,15 @@ export const loginLimiter = rateLimit({
   message: message('Demasiados intentos. Probá de nuevo en 15 minutos.'),
 })
 
+/** Códigos por mail: pocos por IP (cada uno manda un mail). */
+export const codeLimiter = rateLimit({
+  windowMs: 15 * 60_000,
+  limit: 8,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: message('Pediste muchos códigos. Probá de nuevo en 15 minutos.'),
+})
+
 /** Crear pedidos y grupos desde el celular (sin login). */
 export const orderLimiter = rateLimit({
   windowMs: 10 * 60_000,

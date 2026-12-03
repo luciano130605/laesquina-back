@@ -12,8 +12,10 @@ import { setPins } from '../services/pins.js'
 import { resetForDelivery } from '../services/reset.js'
 import { getShop, updateShop } from '../services/shop.js'
 import { statsBetween } from '../services/stats.js'
+import * as customers from '../services/customers.js'
 import { DEFAULT_SCHEDULING } from '../shared/types.js'
 import {
+  promoSchema, promoSendSchema, stampActionSchema,
   assignSchema, catalogSchemas, cookCreateSchema, cookPatchSchema, id, pinsSchema, positionsSchema, rangeQuery, resetSchema, shopPatchSchema, statusSchema, tableParam,
 } from './schemas.js'
 
@@ -138,3 +140,53 @@ adminRouter.get('/stats', async (req, res) => {
   res.json(await statsBetween(q.from, q.to))
 })
 
+
+// ---------- Clientes con cuenta ----------
+
+adminRouter.get('/customers', async (_req, res) => {
+  res.json(await customers.listCustomers())
+})
+
+/** Sumar o sacar un sello, o canjear el premio en la caja (por si algo falló). */
+adminRouter.post('/customers/:id/stamps', async (req, res) => {
+  await customers.adjustStamps(id.parse(req.params.id), stampActionSchema.parse(req.body).action)
+  res.json({ ok: true })
+})
+
+/** Preguntarle ya "¿por qué dejaste de venir?" (push, o mail si no tiene avisos). */
+adminRouter.post('/customers/:id/winback', async (req, res) => {
+  res.json({ via: await customers.sendWinback(id.parse(req.params.id), null) })
+})
+
+adminRouter.get('/winback', async (_req, res) => {
+  res.json(await customers.listWinback())
+})
+
+/** Mails de prueba (solo en localhost, sin Resend): para ver cómo quedan. */
+adminRouter.get('/mails', async (_req, res) => {
+  res.json(env.NODE_ENV === 'production' ? [] : await customers.listMails())
+})
+
+// ---------- Promos para clientes con cuenta ----------
+
+adminRouter.get('/promos', async (_req, res) => {
+  res.json(await customers.listPromos())
+})
+
+adminRouter.post('/promos', async (req, res) => {
+  res.status(201).json({ id: await customers.savePromo(null, promoSchema.parse(req.body)) })
+})
+
+adminRouter.put('/promos/:id', async (req, res) => {
+  await customers.savePromo(id.parse(req.params.id), promoSchema.parse(req.body))
+  res.json({ ok: true })
+})
+
+adminRouter.delete('/promos/:id', async (req, res) => {
+  await customers.deletePromo(id.parse(req.params.id))
+  res.json({ ok: true })
+})
+
+adminRouter.post('/promos/:id/send', async (req, res) => {
+  res.json({ count: await customers.sendPromo(id.parse(req.params.id), promoSendSchema.parse(req.body)) })
+})

@@ -4,12 +4,13 @@ import { pinoHttp } from 'pino-http'
 import { isProd } from './config/env.js'
 import { getDb } from './db/mongo.js'
 import { logger } from './lib/logger.js'
-import { loadUser } from './middleware/auth.js'
+import { loadCustomer, loadUser } from './middleware/auth.js'
 import { errorHandler, notFoundHandler } from './middleware/errors.js'
 import { corsMiddleware, generalLimiter, requireJson, requireTrustedOrigin, securityHeaders } from './middleware/security.js'
 import { liveCount } from './realtime/hub.js'
 import { adminRouter } from './routes/admin.js'
 import { authRouter } from './routes/auth.js'
+import { clienteRouter } from './routes/cliente.js'
 import { publicRouter } from './routes/public.js'
 import { webhooksRouter } from './routes/webhooks.js'
 
@@ -41,9 +42,11 @@ export function createApp() {
   app.use(requireTrustedOrigin)
   app.use(requireJson)
   app.use(loadUser)
+  app.use(loadCustomer)
 
   app.use('/auth', authRouter)
   app.use('/public', publicRouter)
+  app.use('/cliente', clienteRouter)
   app.use('/admin', adminRouter)
   app.use('/webhooks', webhooksRouter)
 

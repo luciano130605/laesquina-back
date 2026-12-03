@@ -188,10 +188,12 @@ export const onShift = (shifts: DayHours[], now = Date.now()) => openBySchedule(
 
 /** En un pedido de grupo: para quién es cada cosa. */
 type ForWho = { who?: string }
+/** Esta línea usa el premio de la cuenta (un clásico gratis). */
+type Reward = { reward?: boolean }
 
 /** Lo que manda el cliente: solo ids. El precio lo calcula el servidor. */
 export type CartLine =
-  | ({ type: 'sandwich'; key: string; presetId: string | null; optionIds: string[] } & ForWho)
+  | ({ type: 'sandwich'; key: string; presetId: string | null; optionIds: string[] } & ForWho & Reward)
   | ({ type: 'product'; key: string; productId: string; qty: number } & ForWho)
   /**
    * Combo. Si trae `optionIds`, es el sánguche que armó el cliente pasado a combo
@@ -201,7 +203,7 @@ export type CartLine =
       type: 'combo'; key: string; comboId: string; presetId?: string | null; optionIds?: string[]
       /** Bebida elegida para cada acompañamiento del combo (si no viene, la del combo). */
       productIds?: string[]
-    } & ForWho)
+    } & ForWho & Reward)
 
 /** Lo que queda guardado: nombres y precios congelados al momento del pedido. */
 export type FrozenOption = { group: string; name: string; price: number }
@@ -213,7 +215,7 @@ export type OrderLine =
       options: FrozenOption[]
       qty: number
       price: number
-    } & ForWho)
+    } & ForWho & Reward)
   | ({ type: 'product'; name: string; qty: number; price: number } & ForWho)
   | ({
       type: 'combo'
@@ -223,7 +225,7 @@ export type OrderLine =
       products: string[]
       qty: number
       price: number
-    } & ForWho)
+    } & ForWho & Reward)
 
 export type OrderStatus = 'pending' | 'paid' | 'ready' | 'delivered' | 'cancelled'
 
@@ -295,6 +297,14 @@ export type Order = {
   ratingTags: string[]
   ratingComment: string
   ratedAt: string | null
+  /** Cliente con cuenta (suma sellos). */
+  customerId?: string | null
+  /** Pedido hecho a distancia (sin escanear el QR): se paga sí o sí con Mercado Pago. */
+  remote?: boolean
+  /** Lo que sumaban los productos antes de los descuentos (solo si hubo descuentos). */
+  subtotal?: number
+  /** Premio y promos aplicados. `total` ya los tiene descontados. */
+  discounts?: { label: string; amount: number }[]
 }
 
 export type RatingInput = { rating: number; tags: string[]; comment: string }
@@ -314,7 +324,11 @@ export type KitchenInfo = {
 }
 
 /** Lo que ve el cliente de su pedido. No incluye datos internos (quién lo arma, pagos). */
-export type PublicOrder = Omit<Order, 'cookId' | 'transfers'> & {
+export type PublicOrder = Omit<Order, 'cookId' | 'transfers' | 'customerId'> & {
+  /** El pedido ya está en una cuenta (suma sellos). */
+  linked?: boolean
+  /** Sellos que suma este pedido. */
+  stamps?: number
   shop: Pick<Shop, 'name' | 'accent' | 'logoUrl' | 'instagram' | 'googleReviewUrl' | 'clientSound' | 'clientVibrate' | 'mercadoPago' | 'mercadoPagoTest' | 'address'>
   kitchen?: KitchenInfo
   /** Cuántos dispositivos pidieron la notificación de "listo". */

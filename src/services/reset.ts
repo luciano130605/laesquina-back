@@ -21,6 +21,8 @@ export async function resetForDelivery({ team, menu }: ResetOptions) {
   const wipe = [
     COLLECTIONS.orders, COLLECTIONS.groupOrders, COLLECTIONS.counters, COLLECTIONS.mpPayments,
     COLLECTIONS.sessions, COLLECTIONS.users,
+    // Clientes con cuenta, sus sesiones, códigos, promos y respuestas.
+    COLLECTIONS.customers, COLLECTIONS.customerSessions, COLLECTIONS.loginCodes, COLLECTIONS.promos, COLLECTIONS.winback, COLLECTIONS.mailLog,
     ...(team ? [COLLECTIONS.cooks] : []),
     ...(menu ? [COLLECTIONS.groups, COLLECTIONS.options, COLLECTIONS.presets, COLLECTIONS.products, COLLECTIONS.combos, COLLECTIONS.images, COLLECTIONS.settings] : []),
   ]

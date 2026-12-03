@@ -34,6 +34,20 @@ const schema = z.object({
   /** Clave secreta de la "firma" de los webhooks (Mercado Pago → Tus integraciones → Webhooks). */
   MP_WEBHOOK_SECRET: z.string().default(''),
 
+  /**
+   * Mails (código para entrar, promos, "¿por qué dejaste de venir?"). Dos formas:
+   *  - Gmail (o cualquier SMTP): SMTP_USER = la cuenta de Gmail, SMTP_PASS = una "contraseña de aplicación".
+   *  - Resend: RESEND_API_KEY (con el dominio verificado).
+   * Sin ninguna, en localhost los mails se ven en el panel y se entra con el código 1234.
+   */
+  SMTP_HOST: z.string().default('smtp.gmail.com'),
+  SMTP_PORT: z.coerce.number().int().positive().default(465),
+  SMTP_USER: z.string().default(''),
+  SMTP_PASS: z.string().default(''),
+  RESEND_API_KEY: z.string().default(''),
+  /** Quién manda los mails. Vacío: "La Esquina <la cuenta de SMTP_USER>" o laesquina@lucianodelapena.com con Resend. */
+  MAIL_FROM: z.string().default(''),
+
   VAPID_PUBLIC_KEY: z.string().default(''),
   VAPID_PRIVATE_KEY: z.string().default(''),
   VAPID_SUBJECT: z.string().default('mailto:avisos@lucianodelapena.com'),
@@ -81,4 +95,8 @@ export const mpMode = (): 'real' | 'simulado' | 'off' =>
 export const mpEnabled = () => mpMode() === 'real'
 /** El cliente puede pagar desde el celular (real o simulado). */
 export const mpAvailable = () => mpMode() !== 'off'
-export const pushEnabled = () => !!(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY)
+export const mailMode = (): 'smtp' | 'resend' | 'off' =>
+  env.SMTP_USER.trim() && env.SMTP_PASS.trim() ? 'smtp' : env.RESEND_API_KEY.trim() ? 'resend' : 'off'
+export const mailEnabled = () => mailMode() !== 'off'
+export const mailFrom = () =>
+  env.MAIL_FROM.trim() || (mailMode() === 'smtp' ? `La Esquina <${env.SMTP_USER.trim()}>` : 'La Esquina <laesquina@lucianodelapena.com>')

@@ -1,5 +1,6 @@
-import { sendNotification, type PushSubscription } from 'web-push'
-import { env, pushEnabled } from '../config/env.js'
+import { generateVAPIDKeys, sendNotification, type PushSubscription } from 'web-push'
+import { env } from '../config/env.js'
+import { col, COLLECTIONS } from '../db/mongo.js'
 import { logger } from '../lib/logger.js'
 import type { PushSubscriptionJSON } from '../shared/types.js'
 
@@ -11,14 +12,36 @@ import type { PushSubscriptionJSON } from '../shared/types.js'
 
 export type PushPayload = { title: string; body: string; url: string; tag: string; vibrate?: boolean; silent?: boolean }
 
-export const publicVapidKey = () => (pushEnabled() ? env.VAPID_PUBLIC_KEY : null)
+let keys: { publicKey: string; privateKey: string } | null = null
+
+/**
+ * Claves VAPID: las de las variables de entorno, o si no hay, unas que se generan una sola vez
+ * y quedan guardadas en la base. Así los avisos andan sin configurar nada (también en localhost).
+ */
+export async function initPush() {
+  if (env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY) {
+    keys = { publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY }
+    return
+  }
+  const saved = await col(COLLECTIONS.settings).findOne({ _id: 'vapid' })
+  if (saved?.publicKey && saved?.privateKey) {
+    keys = { publicKey: saved.publicKey, privateKey: saved.privateKey }
+    return
+  }
+  const k = generateVAPIDKeys()
+  await col(COLLECTIONS.settings).updateOne({ _id: 'vapid' }, { $set: { publicKey: k.publicKey, privateKey: k.privateKey } }, { upsert: true })
+  keys = k
+}
+
+export const pushReady = () => !!keys
+export const publicVapidKey = () => keys?.publicKey ?? null
 
 /** Manda la notificación. Devuelve las suscripciones que ya no sirven, para borrarlas. Nunca tira error. */
 export async function sendPush(subs: PushSubscriptionJSON[], payload: PushPayload): Promise<string[]> {
-  if (!subs.length || !pushEnabled()) return []
+  if (!subs.length || !keys) return []
   const gone: string[] = []
   const options = {
-    vapidDetails: { subject: env.VAPID_SUBJECT, publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY },
+    vapidDetails: { subject: env.VAPID_SUBJECT, publicKey: keys.publicKey, privateKey: keys.privateKey },
     TTL: 60 * 30,
     urgency: 'high' as const,
     timeout: 4000,

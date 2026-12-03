@@ -5,9 +5,10 @@ import * as groups from '../services/groups.js'
 import * as orders from '../services/orders.js'
 import { publicVapidKey } from '../services/push.js'
 import { availableSlots } from '../services/slots.js'
+import { activePromos, answerWinback, toOffer, winbackByToken } from '../services/customers.js'
 import { getShop } from '../services/shop.js'
 import {
-  addToGroupSchema, createGroupSchema, createOrderSchema, hostTokenSchema, id, mpConfirmSchema, pushSchema, ratingSchema, simulateSchema,
+  addToGroupSchema, createGroupSchema, winbackAnswerSchema, createOrderSchema, hostTokenSchema, id, mpConfirmSchema, pushSchema, ratingSchema, simulateSchema,
 } from './schemas.js'
 
 /**
@@ -30,6 +31,11 @@ publicRouter.get('/slots', async (req, res) => {
   res.json(await availableSlots(await getShop(), day))
 })
 
+/** Promos vigentes (para mostrarlas también a quien no entró: "entrá con tu cuenta para usarla"). */
+publicRouter.get('/promos', async (_req, res) => {
+  res.json((await activePromos()).map(toOffer))
+})
+
 publicRouter.get('/push/key', (_req, res) => {
   res.json({ publicKey: publicVapidKey() })
 })
@@ -38,7 +44,7 @@ publicRouter.get('/push/key', (_req, res) => {
 
 publicRouter.post('/orders', orderLimiter, async (req, res) => {
   const b = createOrderSchema.parse(req.body)
-  const order = await orders.placeOrder(b.customerName, b.note, b.lines, b.pickupAt ?? null)
+  const order = await orders.placeOrder(b.customerName, b.note, b.lines, b.pickupAt ?? null, { customerId: req.customer?.id ?? null, remote: b.remote })
   res.status(201).json({ id: order.id })
 })
 
@@ -111,5 +117,18 @@ publicRouter.post('/groups/:id/send', async (req, res) => {
 
 publicRouter.post('/groups/:id/cancel', async (req, res) => {
   await groups.cancelGroup(id.parse(req.params.id), hostTokenSchema.parse(req.body).hostToken)
+  res.json({ ok: true })
+})
+
+// ---------- "¿Por qué dejaste de venir?" (el link del push o del mail) ----------
+
+publicRouter.get('/volve/:token', async (req, res) => {
+  const c = await winbackByToken(id.parse(req.params.token))
+  res.json({ name: c.name.split(' ')[0] })
+})
+
+publicRouter.post('/volve/:token', async (req, res) => {
+  const b = winbackAnswerSchema.parse(req.body)
+  await answerWinback(id.parse(req.params.token), b.reason, b.comment)
   res.json({ ok: true })
 })

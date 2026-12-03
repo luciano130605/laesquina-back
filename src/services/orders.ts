@@ -14,6 +14,8 @@ import { getCatalog } from './catalog.js'
 import { autoAssign } from './cooks.js'
 import { createPreference, getPayment, type MpPayment } from './mercadopago.js'
 import { sendPush } from './push.js'
+import { bestPromo, canUseReward } from './customers.js'
+import { discountsFor, stampsOf } from '../shared/loyalty.js'
 import { getShop } from './shop.js'
 import { checkSlot, dayOf, schedulingOf } from './slots.js'
 
@@ -38,9 +40,21 @@ function staffOrder(o: OrderDoc): Order {
  * Con `pickupAt` es para retirar más tarde: se puede pedir aunque el local esté cerrado
  * (si el horario elegido es válido) y se paga en el momento con Mercado Pago.
  */
-export async function placeOrder(customerName: string, note: string, lines: CartLine[], pickupAt: string | null = null): Promise<Order> {
+export async function placeOrder(
+  customerName: string, note: string, lines: CartLine[], pickupAt: string | null = null,
+  opts: { customerId?: string | null; remote?: boolean } = {},
+): Promise<Order> {
   const catalog = await getCatalog()
+  const customerId = opts.customerId ?? null
   if (catalog.shop.setupPending) throw badRequest('El local todavía no está abierto')
+  // A distancia (sin escanear el QR): solo con cuenta y pagando con Mercado Pago. Sin envíos: se retira en el local.
+  if (opts.remote && !customerId) throw new HttpError(401, 'Para pedir a distancia, entrá con tu cuenta.', 'cliente')
+  if (opts.remote && !mpAvailable()) throw badRequest('Los pedidos a distancia se pagan con Mercado Pago, que no está disponible ahora.')
+  // El premio (un clásico gratis): uno por pedido y solo si lo tiene.
+  const rewardLines = lines.filter((l) => l.type !== 'product' && l.reward).length
+  if (rewardLines > 1) throw badRequest('El premio se usa en un solo sánguche por pedido.')
+  if (rewardLines && !customerId) throw new HttpError(401, 'Entrá con tu cuenta para usar tu premio.', 'cliente')
+  if (rewardLines && !(await canUseReward(customerId!))) throw badRequest('Todavía no tenés un premio para usar.')
   if (pickupAt && !mpAvailable()) throw badRequest('Los pedidos para más tarde se pagan con Mercado Pago, que no está disponible ahora.')
   if (!pickupAt && !isShopOpen(catalog.shop)) throw badRequest('El local está cerrado')
   // Antispam: no más de 40 pedidos sin pagar en 15 minutos.
@@ -59,6 +73,11 @@ export async function placeOrder(customerName: string, note: string, lines: Cart
 
   if (pickupAt) pickupAt = await checkSlot(catalog.shop, pickupAt, sandwichCount(frozen.lines))
 
+  // Premio y promo para clientes con cuenta. El total ya sale con los descuentos.
+  const promo = customerId ? await bestPromo() : null
+  const discounts = discountsFor(catalog, lines, frozen.total, { reward: rewardLines > 0, percent: promo?.percent ?? 0, promoTitle: promo?.title })
+  const off = discounts.reduce((s, d) => s + d.amount, 0)
+
   // Número correlativo del día de servicio (el del retiro), atómico aunque entren dos a la vez.
   const day = pickupAt ? dayOf(Date.parse(pickupAt)) : dayKeyAR()
   const counter = await col(COLLECTIONS.counters).findOneAndUpdate(
@@ -68,10 +87,11 @@ export async function placeOrder(customerName: string, note: string, lines: Cart
   )
   const order: Order = {
     id: randomUUID(), number: (counter?.seq as number) ?? 1, customerName, note,
-    lines: frozen.lines, total: frozen.total, status: 'pending', createdAt: nowIso(),
+    lines: frozen.lines, total: Math.max(0, frozen.total - off), status: 'pending', createdAt: nowIso(),
     paidAt: null, paidVia: null, payMethod: null, readyAt: null, pickupAt, queuedAt: null, day,
     cookId: null, cookName: null, assignedAt: null, transfers: [],
     rating: null, ratingTags: [], ratingComment: '', ratedAt: null,
+    customerId, ...(opts.remote ? { remote: true } : {}), ...(discounts.length ? { subtotal: frozen.total, discounts } : {}),
   }
   const { id, ...rest } = order
   await col(COLLECTIONS.orders).insertOne({ _id: id, ...rest })
@@ -186,11 +206,13 @@ export async function publicOrder(id: string): Promise<PublicOrder | null> {
   const doc = await col(COLLECTIONS.orders).findOne({ _id: id })
   if (!doc) return null
   const o = fromDoc<OrderDoc>(doc)!
-  const { pushSubs, mp: _mp, cookId: _c, transfers: _t, ...rest } = o
+  const { pushSubs, mp: _mp, cookId: _c, transfers: _t, customerId, ...rest } = o
   const s = await getShop()
   return {
     ...rest,
     pushCount: pushSubs?.length ?? 0,
+    linked: !!customerId,
+    stamps: stampsOf(o.lines),
     shop: {
       name: s.name, accent: s.accent, logoUrl: s.logoUrl ?? null, instagram: s.instagram ?? '', googleReviewUrl: s.googleReviewUrl ?? '',
       clientSound: s.clientSound !== false, clientVibrate: s.clientVibrate !== false, mercadoPago: mpAvailable(), mercadoPagoTest: mpMode() === 'simulado', address: s.address,

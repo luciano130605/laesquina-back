@@ -26,6 +26,12 @@ export const COLLECTIONS = {
   groupOrders: 'groupOrders',
   images: 'images',
   mpPayments: 'mpPayments',
+  customers: 'customers',
+  customerSessions: 'customerSessions',
+  loginCodes: 'loginCodes',
+  promos: 'promos',
+  winback: 'winback',
+  mailLog: 'mailLog',
 } as const
 
 let client: MongoClient | null = null
@@ -80,6 +86,10 @@ async function ensureIndexes(d: Db) {
     c(COLLECTIONS.orders).createIndex({ status: 1, createdAt: -1 }),
     c(COLLECTIONS.orders).createIndex({ cookId: 1, createdAt: -1 }),
     c(COLLECTIONS.groupOrders).createIndex({ status: 1, expiresAt: 1 }),
+    c(COLLECTIONS.orders).createIndex({ customerId: 1, createdAt: -1 }),
+    c(COLLECTIONS.customers).createIndex({ email: 1 }, { unique: true }),
+    c(COLLECTIONS.customerSessions).createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    c(COLLECTIONS.loginCodes).createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
   ])
 }
 

@@ -50,8 +50,8 @@ export const resetSchema = z.object({
 const who = z.string().trim().max(40).optional()
 
 export const cartLineSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('sandwich'), presetId: id.nullable().default(null), optionIds: ids(40).transform((x) => [...new Set(x)]), who }),
-  z.object({ type: z.literal('combo'), comboId: id, presetId: id.nullable().optional(), optionIds: ids(40).transform((x) => [...new Set(x)]).optional(), productIds: ids(10).optional(), who }),
+  z.object({ type: z.literal('sandwich'), presetId: id.nullable().default(null), optionIds: ids(40).transform((x) => [...new Set(x)]), who, reward: z.boolean().optional() }),
+  z.object({ type: z.literal('combo'), comboId: id, presetId: id.nullable().optional(), optionIds: ids(40).transform((x) => [...new Set(x)]).optional(), productIds: ids(10).optional(), who, reward: z.boolean().optional() }),
   z.object({ type: z.literal('product'), productId: id, qty: z.number().int().min(1).max(20), who }),
 ]).transform((l) => ({ ...l, key: '', ...(l.who ? { who: l.who } : { who: undefined }) }))
 
@@ -63,6 +63,8 @@ export const createOrderSchema = z.object({
   lines: cartSchema(),
   /** Para retirar más tarde: el horario elegido (ISO). */
   pickupAt: z.string().datetime({ message: 'Horario inválido' }).nullable().optional(),
+  /** Sin escanear el QR (desde casa, la oficina…): solo con cuenta y Mercado Pago. */
+  remote: z.boolean().default(false),
 })
 
 export const simulateSchema = z.object({ result: z.enum(['approved', 'rejected']) })
@@ -190,3 +192,29 @@ export const cookPatchSchema = z.object({
   /** 7 días (domingo primero); null = sin horario (a mano). */
   shifts: z.array(shiftDay).length(7, 'Horario inválido').nullable(),
 }).partial()
+
+// ---------- Cuenta del cliente ----------
+
+const email = z.string().trim().toLowerCase().email('Revisá el mail').max(120)
+
+export const codeRequestSchema = z.object({ email })
+export const codeVerifySchema = z.object({
+  email,
+  // 6 números (en localhost también vale 1234, el de prueba).
+  code: z.string().trim().regex(/^(\d{6}|\d{4})$/, 'El código tiene 6 números'),
+  name: z.string().trim().max(40).optional(),
+  promos: z.boolean().optional(),
+  orderId: id.optional(),
+})
+export const customerPatchSchema = z.object({ name: name('tu nombre', 40).optional(), promos: z.boolean().optional() })
+export const winbackAnswerSchema = z.object({ reason: z.string().trim().min(1, 'Elegí una opción').max(60), comment: text('El comentario', 300) })
+
+export const stampActionSchema = z.object({ action: z.enum(['add', 'remove', 'redeem']) })
+export const promoSchema = z.object({
+  title: name('el título', 60),
+  body: text('El texto', 240),
+  percent: z.number().int().min(0, 'Descuento inválido').max(50, 'Hasta 50% de descuento'),
+  startsAt: z.string().datetime({ message: 'Fecha inválida' }),
+  endsAt: z.string().datetime({ message: 'Fecha inválida' }).nullable(),
+})
+export const promoSendSchema = z.object({ push: z.boolean(), mail: z.boolean() })

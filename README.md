@@ -99,6 +99,10 @@ test/                  tests con supertest
 | `/admin/catalog`, `/admin/shop`, `/admin/orders`, `/admin/cooks`, `/admin/stats`, `/admin/ratings` | Panel, caja, cocina | Requieren sesión. La cuenta de prueba solo puede leer (`403` con `code: "demo"`) |
 | `PUT /admin/pins` | Panel | Cambiar el PIN del panel y/o de la caja |
 | `POST /admin/reset` | Panel | Vaciar para entregar (pide contraseña y `VACIAR`) |
+| `POST /cliente/code` · `POST /cliente/verify` | Cliente | Entrar o crear la cuenta con un código de 6 números que llega al mail (sin contraseña). Con `orderId`, ese pedido suma sus sellos |
+| `GET/PATCH/DELETE /cliente/me` · `/cliente/push` · `POST /cliente/logout` | Cliente | Mi cuenta: sellos, premio, promos, avisos, borrar la cuenta |
+| `GET/POST /public/volve/:token` | Cliente | "¿Por qué dejaste de venir?" (el link del aviso o del mail) |
+| `/admin/customers`, `/admin/promos`, `/admin/winback`, `/admin/mails` | Panel | Clientes con cuenta, sellos a mano, promos (mandar por aviso y/o mail), respuestas, mails de prueba |
 | `POST /webhooks/mercadopago` | Mercado Pago | Aviso de pago |
 | `WS /ws` | Todas las pantallas | Avisos en tiempo real |
 
@@ -143,13 +147,28 @@ La API corre en **Northflank** (plan Sandbox, gratis y siempre encendido) con el
    | `FRONT_URL` | `https://laesquina.lucianodelapena.com` |
    | `API_URL` | `https://api.laesquina.lucianodelapena.com` |
    | `MP_ACCESS_TOKEN` / `MP_WEBHOOK_SECRET` | credenciales de prueba de Mercado Pago (opcional) |
-   | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | `npm run vapid` (opcional, para las notificaciones) |
+   | `SMTP_USER` / `SMTP_PASS` | mails de la cuenta del cliente (código para entrar, promos, "¿por qué dejaste de venir?") con Gmail: la cuenta y una **contraseña de aplicación**. Sin mails, en producción no se pueden crear cuentas |
+   | `RESEND_API_KEY` | en vez de Gmail, [Resend](https://resend.com) (con el dominio verificado) |
+   | `MAIL_FROM` | opcional: quién manda los mails (por defecto `La Esquina <SMTP_USER>`) |
+   | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | opcional: si no están, se generan solas y quedan guardadas en la base |
 
 4. **Dominio**: en Northflank, *Domains* → agregar `lucianodelapena.com` (verificación TXT) y el subdominio `api.laesquina`, enlazado al puerto 3000. En el DNS (DonWeb), el `CNAME` que indica Northflank.
 5. **Menú y cuenta**: el menú se carga con `npm run seed` (o desde el shell del servicio: `node dist/scripts/seed.js`). La cuenta de prueba se crea sola; el dueño entra con **admin@laesquina.local / admin123** y PIN **1234**, y crea su cuenta desde el panel.
 6. En Mercado Pago, la URL del webhook es `https://api.laesquina.lucianodelapena.com/webhooks/mercadopago` (evento *Pagos*).
 
 `railway.json` queda por si algún día se pasa a Railway.
+
+## Cuenta del cliente
+
+- La **primera compra es sin cuenta**. En "¡Buen provecho!" se le ofrece crearla: mail → código de 6 números (sin contraseña). Ese pedido ya suma sus sellos.
+- **Sellos**: cada sánguche cobrado suma uno (un combo, uno). Con **5**, el próximo **clásico es gratis** (si elige uno más caro, paga la diferencia). El sánguche gratis no suma. Los sellos **vencen al año**. El premio se usa desde la página (en "Tu pedido") y se puede canjear a mano en el panel.
+- **Promos** solo para clientes con cuenta: el dueño las crea en Panel → Clientes → Promos y elige cuándo y por dónde mandarlas (aviso al celular, mail o los dos). El descuento se aplica solo al pedir con la cuenta.
+- **"¿Por qué dejaste de venir?"**: a quien compró 3 veces o más y hace 20 días que no compra, una sola vez, por aviso; si no tiene avisos, por mail.
+- **A distancia**: el QR abre `/?qr=1` (en el local). Quien entra por el link, sin escanear, pide **solo con cuenta y pagando con Mercado Pago**, y lo retira en el local (no hay envíos).
+- En localhost, sin mails configurados, se entra con el código **1234** y los mails quedan en Panel → Clientes → Mails de prueba.
+- Los **avisos** (push) andan sin configurar nada: si no hay claves VAPID en el entorno, se generan una vez y quedan en la base.
+
+**Mails con Gmail**: en la cuenta de Google que va a mandar los mails, activar la verificación en 2 pasos, crear una *contraseña de aplicación* (Cuenta de Google → Seguridad → Contraseñas de aplicaciones) y cargar en Northflank `SMTP_USER` (el Gmail) y `SMTP_PASS` (esa contraseña de 16 letras).
 
 ## Código compartido
 
