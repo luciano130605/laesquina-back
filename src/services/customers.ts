@@ -280,19 +280,19 @@ export async function sendWinback(customerId: string, lastOrderAt?: string | nul
   broadcast('customers', { staffOnly: true })
   const url = `/volve/${token}`
   const first = c.name.split(' ')[0]
+  // Aviso al celular (si tiene) y mail: el link lleva a elegir el motivo con un toque.
   const pushed = await pushCustomer(c, {
-    title: `${first}, ¿todo bien?`,
-    body: 'Hace rato que no pasás por La Esquina. ¿Nos contás por qué? Es un toque.',
+    title: `🥪 ${first}, te extrañamos`,
+    body: 'Hace unas semanas que no venís. ¿Por qué? Tocá y elegí el motivo: nos ayuda a mejorar.',
     url, tag: 'volve',
   })
-  if (pushed) return 'push' as const
   await sendMail({
     to: c.email,
-    subject: `${first}, ¿por qué dejaste de venir?`,
-    text: `Hola ${first}:\n\nHace un tiempo que no pasás por La Esquina y nos quedamos con la duda. ¿Nos contás por qué? Es un toque y nos ayuda a mejorar.`,
-    cta: { label: 'Contarles', url: front(url) },
+    subject: `🥪 ${first}, te extrañamos en La Esquina`,
+    text: `Hola ${first}:\n\nHace unas semanas que no pasás por La Esquina y queremos saber por qué. ¿Nos contás? Es elegir una opción (me queda lejos, está caro, me cansé del menú…) y nos ayuda a mejorar.`,
+    cta: { label: 'Elegir el motivo', url: front(url) },
   })
-  return 'mail' as const
+  return pushed ? 'push' as const : 'mail' as const
 }
 
 /**
@@ -428,18 +428,19 @@ export async function sendPromo(id: string, via: { push: boolean; mail: boolean 
     let reached = false
     // En el aviso: título con emoji, y hasta cuándo vale.
     if (via.push) reached = await pushCustomer(c, { title: `🥪 ${p.title}`, body: `${p.body}${off}${until}`.trim(), url: '/', tag: `promo-${p.id}` })
-    // Por mail a quien aceptó promos y no le llegó el aviso: si eligió mail, o si eligió aviso pero
-    // ese cliente no tiene avisos (iPhone sin la página en el inicio, navegador sin avisos). Nunca las dos cosas.
-    if ((via.mail || via.push) && c.promos && !reached) {
-      reached = await sendMail({
+    // Por mail, a quien aceptó promos: siempre que se eligió "Mail", y también si se eligió solo
+    // "Aviso" pero ese cliente no tiene avisos (iPhone, navegador sin avisos).
+    if (c.promos && (via.mail || !reached)) {
+      reached = (await sendMail({
         to: c.email,
-        subject: p.title,
+        subject: `🥪 ${p.title}`,
         text: `Hola ${c.name.split(' ')[0]}:\n\n${p.body}${off}${until}`.trim(),
         cta: { label: 'Pedir ahora', url: front('/') },
-      }) || !mailEnabled()
+      }) || !mailEnabled()) || reached
     }
     if (reached) count++
   }
+
   const sentVia = [...(via.push ? ['push'] : []), ...(via.mail ? ['mail'] : [])]
   await col(COLLECTIONS.promos).updateOne({ _id: id }, { $set: { sentAt: nowIso(), sentVia, sentCount: count } })
   broadcast('promos', { staffOnly: true })
