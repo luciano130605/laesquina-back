@@ -269,7 +269,7 @@ async function pushCustomer(c: CustomerDoc, payload: { title: string; body: stri
 
 const front = (path: string) => `${env.FRONT_URL.replace(/\/+$/, '')}${path}`
 
-/** "¿Por qué dejaste de venir?": por push; si no tiene avisos activados, por mail. */
+/** "¿Por qué dejaste de venir?": por aviso si tiene avisos; si no, por mail. Nunca las dos cosas. */
 export async function sendWinback(customerId: string, lastOrderAt?: string | null) {
   const c = await customerById(customerId)
   if (!c) throw notFound('No existe la cuenta')
@@ -280,19 +280,21 @@ export async function sendWinback(customerId: string, lastOrderAt?: string | nul
   broadcast('customers', { staffOnly: true })
   const url = `/volve/${token}`
   const first = c.name.split(' ')[0]
-  // Aviso al celular (si tiene) y mail: el link lleva a elegir el motivo con un toque.
+  // Si tiene avisos en el celular, va por aviso (solo eso). Si no tiene (iPhone, navegador sin avisos), por mail.
+  // El link lleva a elegir el motivo con un toque.
   const pushed = await pushCustomer(c, {
     title: `🥪 ${first}, te extrañamos`,
     body: 'Hace unas semanas que no venís. ¿Por qué? Tocá y elegí el motivo: nos ayuda a mejorar.',
     url, tag: 'volve',
   })
+  if (pushed) return 'push' as const
   await sendMail({
     to: c.email,
     subject: `${first}, te extrañamos en La Esquina 🥪`,
     text: `Hola ${first}:\n\nHace unas semanas que no pasás por La Esquina y queremos saber por qué. ¿Nos contás? Es elegir una opción (me queda lejos, está caro, me cansé del menú…) y nos ayuda a mejorar.`,
     cta: { label: 'Elegir el motivo', url: front(url) },
   })
-  return pushed ? 'push' as const : 'mail' as const
+  return 'mail' as const
 }
 
 /**
