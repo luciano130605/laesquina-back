@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { createSession, destroyOtherSessions, destroySession, hashPassword, SESSION_COOKIE, sessionCookieOptions, verifyAgainstDummy, verifyPassword } from '../lib/auth.js'
+import { createSession, destroyAllSessions, destroySession, hashPassword, SESSION_COOKIE, sessionCookieOptions, verifyAgainstDummy, verifyPassword } from '../lib/auth.js'
 import { col, COLLECTIONS } from '../db/mongo.js'
 import { HttpError } from '../lib/errors.js'
 import { loginLimiter } from '../middleware/security.js'
@@ -30,7 +30,8 @@ authRouter.post('/login', loginLimiter, async (req, res) => {
 
 /**
  * Cambia correo y contraseña de la cuenta logueada. Obligatorio la primera vez para las
- * cuentas temporales (`mustChange`). Cierra las demás sesiones de esa cuenta.
+ * cuentas temporales (`mustChange`). Cierra todas las sesiones de la cuenta (también esta):
+ * el front vuelve al login para entrar con los datos nuevos.
  */
 authRouter.post('/credentials', loginLimiter, async (req, res) => {
   if (!req.user) throw new HttpError(401, 'Tenés que iniciar sesión')
@@ -45,8 +46,10 @@ authRouter.post('/credentials', loginLimiter, async (req, res) => {
     { _id: u._id },
     { $set: { email, passwordHash: await hashPassword(password), mustChange: false, credentialsChangedAt: new Date().toISOString() } },
   )
-  await destroyOtherSessions(u._id, req.cookies?.[SESSION_COOKIE])
-  res.json({ email, name: u.name ?? '', mustChange: false })
+  await destroyAllSessions(u._id)
+  const { maxAge: _m, ...opts } = sessionCookieOptions()
+  res.clearCookie(SESSION_COOKIE, opts)
+  res.json({ email })
 })
 
 authRouter.post('/logout', async (req, res) => {
