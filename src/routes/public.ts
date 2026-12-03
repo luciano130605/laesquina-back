@@ -5,7 +5,7 @@ import * as groups from '../services/groups.js'
 import * as orders from '../services/orders.js'
 import { publicVapidKey } from '../services/push.js'
 import { availableSlots } from '../services/slots.js'
-import { activePromos, answerWinback, toOffer, winbackByToken } from '../services/customers.js'
+import { answerWinback, winbackByToken } from '../services/customers.js'
 import { getShop } from '../services/shop.js'
 import {
   addToGroupSchema, createGroupSchema, winbackAnswerSchema, createOrderSchema, hostTokenSchema, id, mpConfirmSchema, pushSchema, ratingSchema, simulateSchema,
@@ -29,11 +29,6 @@ publicRouter.get('/board', async (_req, res) => {
 publicRouter.get('/slots', async (req, res) => {
   const day = typeof req.query.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.day) ? req.query.day : undefined
   res.json(await availableSlots(await getShop(), day))
-})
-
-/** Promos vigentes (para mostrarlas también a quien no entró: "entrá con tu cuenta para usarla"). */
-publicRouter.get('/promos', async (_req, res) => {
-  res.json((await activePromos()).map(toOffer))
 })
 
 publicRouter.get('/push/key', (_req, res) => {

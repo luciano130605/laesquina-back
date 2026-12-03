@@ -130,8 +130,9 @@ describe('cuenta del cliente', () => {
     const r = await req(admin).post('/admin/promos', { title: 'Jueves de clientes', body: 'Solo hoy', percent: 10, startsAt: new Date(Date.now() - 60_000).toISOString(), endsAt: null })
     expect(r.status, JSON.stringify(r.body)).toBe(201)
     expect((await me()).offers).toHaveLength(1)
-    // Sin cuenta también se ve (para invitar a entrar), pero no descuenta.
-    expect((await req([]).get('/public/promos')).body[0]).toMatchObject({ title: 'Jueves de clientes', percent: 10 })
+    // Sin cuenta no se ve: las promos son solo para clientes con cuenta.
+    expect((await req([]).get('/public/promos')).status).toBe(404)
+    expect(await req([]).get('/cliente/me').then((r) => r.body)).toBeNull()
     const withAccount = await staffOrder(await order(client))
     expect(withAccount.total).toBe(6500 - 650)
     expect((await staffOrder(await order([]))).total).toBe(6500)
