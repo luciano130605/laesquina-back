@@ -290,7 +290,7 @@ export async function sendWinback(customerId: string, lastOrderAt?: string | nul
   if (pushed) return 'push' as const
   await sendMail({
     to: c.email,
-    subject: `${first}, te extrañamos en La Esquina`,
+    subject: `${first}, te extrañamos`,
     text: `Hola ${first}:\n\nHace unas semanas que no pasás por La Esquina y queremos saber por qué. Nos ayuda a mejorar.`,
     cta: { label: 'Elegir el motivo', url: front(url) },
   })
