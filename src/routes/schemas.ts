@@ -30,6 +30,13 @@ export const credentialsSchema = z.object({
   password: z.string().min(MIN_PASSWORD, `La contraseña nueva tiene que tener al menos ${MIN_PASSWORD} caracteres`).max(200),
 })
 
+export const resetSchema = z.object({
+  password: z.string().min(1, 'Falta tu contraseña').max(200),
+  confirm: z.literal('VACIAR', { error: 'Escribí VACIAR para confirmar' }),
+  team: z.boolean().default(false),
+  menu: z.boolean().default(false),
+})
+
 // ---------- Pedidos ----------
 
 const who = z.string().trim().max(40).optional()
