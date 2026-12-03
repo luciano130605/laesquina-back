@@ -270,9 +270,11 @@ async function pushCustomer(c: CustomerDoc, payload: { title: string; body: stri
 const front = (path: string) => `${env.FRONT_URL.replace(/\/+$/, '')}${path}`
 
 /** "¿Por qué dejaste de venir?": por push; si no tiene avisos activados, por mail. */
-export async function sendWinback(customerId: string, lastOrderAt: string | null) {
+export async function sendWinback(customerId: string, lastOrderAt?: string | null) {
   const c = await customerById(customerId)
   if (!c) throw notFound('No existe la cuenta')
+  // A mano desde el panel: cuenta como preguntado por su última compra (así a los 20 días no se le pregunta otra vez).
+  if (lastOrderAt === undefined) lastOrderAt = (await paidOrders(c.id)).map((o) => o.paidAt!).sort().at(-1) ?? null
   const token = randomBytes(18).toString('base64url')
   await col(COLLECTIONS.customers).updateOne({ _id: c.id }, { $set: { winbackToken: token, winbackOrderAt: lastOrderAt } })
   broadcast('customers', { staffOnly: true })
@@ -336,10 +338,14 @@ export async function listCustomers(): Promise<CustomerRow[]> {
   return Promise.all(customers.map(async (c) => {
     const orders = await paidOrders(c.id)
     const b = stampBalance(movesOf(orders, c))
+    const last = orders.map((o) => o.paidAt!).sort().at(-1) ?? null
+    const winbackAsked = !!last && c.winbackOrderAt === last
     return {
       id: c.id, name: c.name, email: c.email, createdAt: c.createdAt, orders: orders.length,
-      lastOrderAt: orders.map((o) => o.paidAt!).sort().at(-1) ?? null,
+      lastOrderAt: last,
       stamps: b.stamps, rewards: b.rewards, push: !!c.pushSubs?.length, promos: c.promos,
+      winbackAsked,
+      winbackAt: last && orders.length >= WINBACK_MIN_ORDERS && !winbackAsked ? new Date(Date.parse(last) + WINBACK_DAYS * 86400_000).toISOString() : null,
     }
   }))
 }
@@ -422,8 +428,9 @@ export async function sendPromo(id: string, via: { push: boolean; mail: boolean 
     let reached = false
     // En el aviso: título con emoji, y hasta cuándo vale.
     if (via.push) reached = await pushCustomer(c, { title: `🥪 ${p.title}`, body: `${p.body}${off}${until}`.trim(), url: '/', tag: `promo-${p.id}` })
-    // Por mail solo a quien aceptó promos (y si ya le llegó el push, no le mandamos las dos cosas).
-    if (via.mail && c.promos && !reached) {
+    // Por mail a quien aceptó promos y no le llegó el aviso: si eligió mail, o si eligió aviso pero
+    // ese cliente no tiene avisos (iPhone sin la página en el inicio, navegador sin avisos). Nunca las dos cosas.
+    if ((via.mail || via.push) && c.promos && !reached) {
       reached = await sendMail({
         to: c.email,
         subject: p.title,

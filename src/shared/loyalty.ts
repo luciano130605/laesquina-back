@@ -63,6 +63,10 @@ export type CustomerRow = {
   rewards: number
   push: boolean
   promos: boolean
+  /** "¿Por qué dejaste de venir?": ya se le preguntó (por su última compra). */
+  winbackAsked: boolean
+  /** Cuándo se le pregunta solo (a los 20 días de la última compra, si compró 3 veces o más). */
+  winbackAt: string | null
 }
 
 export type WinbackAnswer = { id: string; customerId: string; name: string; reason: string; comment: string; at: string }

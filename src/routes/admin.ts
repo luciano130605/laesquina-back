@@ -155,7 +155,7 @@ adminRouter.post('/customers/:id/stamps', async (req, res) => {
 
 /** Preguntarle ya "¿por qué dejaste de venir?" (push, o mail si no tiene avisos). */
 adminRouter.post('/customers/:id/winback', async (req, res) => {
-  res.json({ via: await customers.sendWinback(id.parse(req.params.id), null) })
+  res.json({ via: await customers.sendWinback(id.parse(req.params.id)) })
 })
 
 adminRouter.get('/winback', async (_req, res) => {
