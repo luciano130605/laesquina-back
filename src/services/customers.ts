@@ -396,18 +396,32 @@ export async function watchPromos(now = Date.now()) {
   lastActive = ids
 }
 
+/** "hasta hoy a las 23:59", "hasta mañana a las 20:00" o "hasta el viernes 5/12 a las 23:59" (hora de Argentina). */
+export function untilText(iso: string, now = Date.now()) {
+  const tz = 'America/Argentina/Buenos_Aires'
+  const day = (t: number) => new Date(t).toLocaleDateString('en-CA', { timeZone: tz })
+  const t = Date.parse(iso)
+  const time = new Date(t).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: tz })
+  if (day(t) === day(now)) return `hasta hoy a las ${time}`
+  if (day(t) === day(now + 86400_000)) return `hasta mañana a las ${time}`
+  const weekday = new Date(t).toLocaleDateString('es-AR', { weekday: 'long', timeZone: tz })
+  const [, m, d] = day(t).split('-').map(Number)
+  return `hasta el ${weekday} ${d}/${m} a las ${time}`
+}
+
 /** El dueño elige cuándo y por dónde: push, mail o los dos. Devuelve a cuántos les llegó. */
 export async function sendPromo(id: string, via: { push: boolean; mail: boolean }) {
   const p = fromDoc<Promo>(await col(COLLECTIONS.promos).findOne({ _id: id }))
   if (!p) throw notFound('No existe la promo')
   if (!via.push && !via.mail) throw badRequest('Elegí por dónde mandarla.')
   const customers = fromDocs<CustomerDoc>(await col(COLLECTIONS.customers).find({}).toArray())
-  const until = p.endsAt ? ` Vale hasta el ${new Date(p.endsAt).toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric', timeZone: 'America/Argentina/Buenos_Aires' })}.` : ''
+  const until = p.endsAt ? ` Vale ${untilText(p.endsAt)}.` : ''
   const off = p.percent > 0 ? ` ${p.percent}% off pidiendo con tu cuenta.` : ''
   let count = 0
   for (const c of customers) {
     let reached = false
-    if (via.push) reached = await pushCustomer(c, { title: p.title, body: `${p.body}${off}`.trim(), url: '/', tag: `promo-${p.id}` })
+    // En el aviso: título con emoji, y hasta cuándo vale.
+    if (via.push) reached = await pushCustomer(c, { title: `🥪 ${p.title}`, body: `${p.body}${off}${until}`.trim(), url: '/', tag: `promo-${p.id}` })
     // Por mail solo a quien aceptó promos (y si ya le llegó el push, no le mandamos las dos cosas).
     if (via.mail && c.promos && !reached) {
       reached = await sendMail({

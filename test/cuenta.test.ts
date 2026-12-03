@@ -205,3 +205,14 @@ describe('cuenta del cliente', () => {
     expect((await req(admin).get('/admin/customers')).body).toHaveLength(0)
   })
 })
+
+describe('aviso de la promo', () => {
+  it('dice hasta cuándo vale', async () => {
+    const { untilText } = await import('../src/services/customers.js')
+    // 3/12/2026 15:00 en Argentina (18:00 UTC).
+    const now = Date.parse('2026-12-03T18:00:00Z')
+    expect(untilText('2026-12-04T02:59:00Z', now)).toBe('hasta hoy a las 23:59')
+    expect(untilText('2026-12-04T23:00:00Z', now)).toBe('hasta mañana a las 20:00')
+    expect(untilText('2026-12-06T02:59:00Z', now)).toBe('hasta el sábado 5/12 a las 23:59')
+  })
+})
