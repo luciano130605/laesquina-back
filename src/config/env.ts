@@ -21,10 +21,10 @@ const schema = z.object({
   API_URL: z.string().url('API_URL tiene que ser una URL'),
 
   /**
-   * Primera cuenta del panel: si la base no tiene ninguna, se crea sola con estos datos y queda
-   * marcada como temporal (al entrar obliga a elegir correo y contraseña propios).
+   * Cuenta de prueba: si la base no tiene ninguna cuenta, se crea sola con estos datos. Con ella
+   * se ve todo, pero para cambiar algo (y abrir el local, tener el QR) hay que crear la cuenta real.
    */
-  FIRST_ADMIN_EMAIL: z.string().trim().toLowerCase().email().default('laesquina@admin.com'),
+  FIRST_ADMIN_EMAIL: z.string().trim().toLowerCase().email().default('admin@laesquina.local'),
   FIRST_ADMIN_PASSWORD: z.string().min(6).default('admin123'),
 
   /** Dominio de la cookie de sesión (ej. `.lucianodelapena.com`). Vacío = solo el host de la API. */

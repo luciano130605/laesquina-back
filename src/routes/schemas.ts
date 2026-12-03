@@ -24,10 +24,18 @@ export const loginSchema = z.object({
 
 export const MIN_PASSWORD = 10
 
+const pin = z.string().regex(/^\d{4}$/, 'El PIN tiene que ser de 4 números')
+export const pinCheckSchema = z.object({ area: z.enum(['admin', 'caja']), pin: z.string().max(10) })
+export const pinsSchema = z.object({ admin: pin.optional(), caja: pin.optional() })
+
 export const credentialsSchema = z.object({
-  currentPassword: z.string().min(1, 'Falta la contraseña actual').max(200),
+  /** La de ahora. No hace falta si es la cuenta de prueba (se está creando la cuenta real). */
+  currentPassword: z.string().max(200).optional(),
   email: z.string().trim().toLowerCase().email('Email inválido').max(120),
   password: z.string().min(MIN_PASSWORD, `La contraseña nueva tiene que tener al menos ${MIN_PASSWORD} caracteres`).max(200),
+  /** Al crear la cuenta real (desde la de prueba): los PIN del panel y de la caja. */
+  adminPin: pin.optional(),
+  cajaPin: pin.optional(),
 })
 
 export const resetSchema = z.object({
@@ -43,7 +51,7 @@ const who = z.string().trim().max(40).optional()
 
 export const cartLineSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('sandwich'), presetId: id.nullable().default(null), optionIds: ids(40).transform((x) => [...new Set(x)]), who }),
-  z.object({ type: z.literal('combo'), comboId: id, who }),
+  z.object({ type: z.literal('combo'), comboId: id, presetId: id.nullable().optional(), optionIds: ids(40).transform((x) => [...new Set(x)]).optional(), productIds: ids(10).optional(), who }),
   z.object({ type: z.literal('product'), productId: id, qty: z.number().int().min(1).max(20), who }),
 ]).transform((l) => ({ ...l, key: '', ...(l.who ? { who: l.who } : { who: undefined }) }))
 
@@ -137,17 +145,10 @@ const via = <T>(clean: (v: unknown) => T, msg?: string) =>
     }
   })
 
-// Ojo: en un PATCH lo que no viene no se toca. Sin `.default('')`: si no, cambiar
-// otra cosa (abrir/cerrar, el equipo) borraba la dirección y el mensaje de cerrado.
-const patchText = (field: string, max: number) => z.string().trim().max(max, `${field} es demasiado largo`)
-
+// Nombre, dirección, logo, color y mensaje de cerrado son fijos: no se pueden cambiar desde el panel.
 export const shopPatchSchema = z.object({
-  name: name('el nombre', 80),
-  address: patchText('La dirección', 160),
-  accent: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Color inválido'),
   basePrice: price,
   isOpen: z.boolean(),
-  closedMessage: patchText('El mensaje', 200),
   minutesPerSandwich: z.number().int().min(1).max(60),
   instagram: via((v) => {
     const ig = cleanInstagram(String(v ?? '').slice(0, 120))
@@ -168,9 +169,13 @@ export const shopPatchSchema = z.object({
   // Lo único configurable: la anticipación mínima (30 min o 1 h).
   scheduling: z.object({ leadMinutes: z.union([z.literal(30), z.literal(60)]) }),
   fixedCookId: id.nullable(),
+  pinLock: z.discriminatedUnion('mode', [
+    z.object({ mode: z.literal('never') }),
+    z.object({ mode: z.literal('minutes'), minutes: z.number().int().min(5).max(24 * 60) }),
+    z.object({ mode: z.literal('daily'), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Hora inválida') }),
+    z.object({ mode: z.literal('open') }),
+  ]),
 }).partial()
-
-export const logoSchema = z.object({ dataUrl: z.string().max(2_000_000) })
 
 // ---------- Equipo ----------
 

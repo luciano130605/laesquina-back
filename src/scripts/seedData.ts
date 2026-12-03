@@ -8,11 +8,12 @@ import type { Combo, Group, Option, Preset, Product } from '../shared/types.js'
 /**
  * Menú inicial de La Esquina, sacado de la carta del local (el dueño lo edita
  * desde el panel → Ingredientes y precios). Solo se carga si la base está vacía.
- * El precio del sánguche lo marca el fiambre: clásicos $6.500, premium $8.000.
+ * El sánguche sale $6.500 (precio base del local); los fiambres clásicos (hasta el matambre)
+ * no suman nada y los premium (desde el jamón cocido natural) suman $1.500.
  */
 export function buildMenu(uid: () => string = randomUUID) {
-  const CLASICO = 6500
-  const PREMIUM = 8000
+  const CLASICO = 0
+  const PREMIUM = 1500
   const data: [string, number, number, [string, number][]][] = [
     ['Pan', 1, 1, [['Baguetin rústico', 0], ['Baguetin con queso gratinado', 0], ['Ciabatta rústica', 0], ['Pebete', 0]]],
     ['Fiambre', 1, 1, [

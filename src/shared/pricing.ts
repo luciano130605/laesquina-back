@@ -48,6 +48,52 @@ export function comboRegularPrice(catalog: Catalog, combo: Combo) {
   return combo.productIds.reduce((s, id) => s + (catalog.products.find((p) => p.id === id)?.price ?? 0), sandwich)
 }
 
+/** Lo que vale el sánguche del combo (define a qué sánguches se les puede ofrecer). */
+export function comboSandwichPrice(catalog: Catalog, combo: Combo) {
+  const preset = catalog.presets.find((p) => p.id === combo.presetId)
+  return preset ? sandwichPrice(catalog, preset.optionIds) : null
+}
+
+/**
+ * El combo que se le puede ofrecer a un sánguche ya armado: el que tiene un sánguche del mismo
+ * precio (ej. $6.500 → Clásico + bebida, $8.000 → Premium + bebida) y sale más barato que
+ * comprar el acompañamiento aparte. null si no hay ninguno.
+ */
+export function comboForSandwich(catalog: Catalog, optionIds: string[]): Combo | null {
+  const price = sandwichPrice(catalog, optionIds)
+  return catalog.combos.find((c) =>
+    !comboProblem(catalog, c) &&
+    comboSandwichPrice(catalog, c) === price &&
+    c.price < comboRegularPrice(catalog, c),
+  ) ?? null
+}
+
+/** Lo que cuestan aparte los acompañamientos del combo (la bebida). */
+export const comboExtrasPrice = (catalog: Catalog, combo: Combo) =>
+  combo.productIds.reduce((s, id) => s + (catalog.products.find((p) => p.id === id)?.price ?? 0), 0)
+
+/**
+ * Por qué bebida se puede cambiar un acompañamiento del combo: cualquier producto disponible
+ * que no cueste más que el original (ej. gaseosa → agua o gaseosa). Incluye el original.
+ */
+export function comboChoices(catalog: Catalog, originalId: string) {
+  const original = catalog.products.find((p) => p.id === originalId)
+  if (!original) return []
+  return catalog.products.filter((p) => p.id === originalId || (p.available && p.price <= original.price))
+}
+
+/**
+ * Los acompañamientos que lleva una línea de combo: los elegidos, o los del combo
+ * (si la del combo se agotó, la primera que pueda ir en su lugar).
+ */
+export function comboProductIds(catalog: Catalog, combo: Combo, chosen?: string[]) {
+  return combo.productIds.map((id, i) => {
+    if (chosen?.[i]) return chosen[i]
+    if (catalog.products.find((p) => p.id === id)?.available) return id
+    return comboChoices(catalog, id).find((p) => p.available)?.id ?? id
+  })
+}
+
 /** null si se puede pedir; si no, el motivo. */
 export function comboProblem(catalog: Catalog, combo: Combo): string | null {
   if (!combo.available) return 'No disponible'
@@ -57,7 +103,8 @@ export function comboProblem(catalog: Catalog, combo: Combo): string | null {
   if (err) return err
   for (const id of combo.productIds) {
     const p = catalog.products.find((x) => x.id === id)
-    if (!p || !p.available) return `Hoy no hay ${p?.name ?? 'un acompañamiento'}`
+    // Si no hay la bebida del combo pero sí otra que puede ir en su lugar, el combo sigue.
+    if (!p || !comboChoices(catalog, id).some((x) => x.available)) return `Hoy no hay ${p?.name ?? 'un acompañamiento'}`
   }
   return null
 }
@@ -127,12 +174,25 @@ export function freezeLines(catalog: Catalog, lines: CartLine[]): { lines: Order
       const problem = comboProblem(catalog, c)
       if (problem) throw new Error(`${c.name}: ${problem}`)
       const preset = catalog.presets.find((p) => p.id === c.presetId)!
+      // El sánguche del cliente pasado a combo: tiene que valer lo mismo que el del combo.
+      const own = l.optionIds?.length ? l.optionIds : null
+      if (own) {
+        const err = validateSandwich(catalog.groups, catalog.options, own)
+        if (err) throw new Error(err)
+        if (sandwichPrice(catalog, own) !== comboSandwichPrice(catalog, c)) throw new Error(`Ese sánguche no entra en el ${c.name}`)
+      }
+      const ownName = own ? (l.presetId && catalog.presets.find((p) => p.id === l.presetId)?.name) || 'Sánguche armado' : null
       out.push({
         type: 'combo',
         name: c.name,
-        preset: preset.name,
-        options: freezeOptions(catalog, preset.optionIds),
-        products: c.productIds.map((id) => catalog.products.find((p) => p.id === id)!.name),
+        preset: ownName ?? preset.name,
+        options: freezeOptions(catalog, own ?? preset.optionIds),
+        products: comboProductIds(catalog, c, l.productIds).map((id, i) => {
+          if (!comboChoices(catalog, c.productIds[i]).some((p) => p.id === id)) throw new Error(`Esa bebida no va en el ${c.name}`)
+          const p = catalog.products.find((p) => p.id === id)!
+          if (!p.available) throw new Error(`Hoy no hay ${p.name}`)
+          return p.name
+        }),
         qty: 1,
         price: c.price,
         ...who,

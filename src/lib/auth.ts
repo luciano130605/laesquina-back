@@ -49,8 +49,11 @@ export async function createSession(userId: string, meta: { ip?: string; userAge
   return token
 }
 
-/** `mustChange`: cuenta temporal; hasta cambiar correo y contraseña no puede usar el panel. */
-export type AuthUser = { id: string; email: string; name: string; role: 'admin'; mustChange: boolean }
+/** `demo`: cuenta de prueba; ve todo pero no puede cambiar nada hasta crear su cuenta. */
+export type AuthUser = { id: string; email: string; name: string; role: 'admin'; demo: boolean }
+
+/** Cuenta de prueba (`mustChange` es el nombre viejo del mismo campo). */
+export const isDemoUser = (u: { [key: string]: unknown }) => !!(u.demo || u.mustChange)
 
 export async function userFromToken(token: string | undefined): Promise<AuthUser | null> {
   if (!token || token.length > 100) return null
@@ -58,7 +61,7 @@ export async function userFromToken(token: string | undefined): Promise<AuthUser
   if (!s || new Date(s.expiresAt).getTime() < Date.now()) return null
   const u = await col(COLLECTIONS.users).findOne({ _id: s.userId })
   if (!u || u.disabled) return null
-  return { id: u._id, email: u.email, name: u.name ?? '', role: 'admin', mustChange: !!u.mustChange }
+  return { id: u._id, email: u.email, name: u.name ?? '', role: 'admin', demo: isDemoUser(u) }
 }
 
 export async function destroySession(token: string | undefined) {

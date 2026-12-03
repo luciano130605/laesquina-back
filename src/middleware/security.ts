@@ -54,6 +54,16 @@ export const generalLimiter = rateLimit({
   message: message('Demasiados pedidos seguidos. Esperá un momento.'),
 })
 
+/** PIN del panel y la caja: pocos intentos (son 4 números). */
+export const pinLimiter = rateLimit({
+  windowMs: 15 * 60_000,
+  limit: 10,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  message: message('Demasiados intentos. Probá de nuevo en 15 minutos.'),
+})
+
 /** Login: pocos intentos (contra ataques de fuerza bruta). */
 export const loginLimiter = rateLimit({
   windowMs: 15 * 60_000,
