@@ -138,7 +138,7 @@ describe('cuenta del cliente', () => {
     expect((await staffOrder(await order([]))).total).toBe(6500)
     const sent = await req(admin).post(`/admin/promos/${r.body.id}/send`, { push: true, mail: true })
     expect(sent.body.count).toBe(1)
-    expect((await req(admin).get('/admin/mails')).body[0].subject).toBe('🥪 Jueves de clientes')
+    expect((await req(admin).get('/admin/mails')).body[0].subject).toBe('Jueves de clientes 🥪')
     // Solo "aviso al celular", pero no tiene avisos (iPhone): le llega por mail igual.
     const before = (await req(admin).get('/admin/mails')).body.length
     expect((await req(admin).post(`/admin/promos/${r.body.id}/send`, { push: true, mail: false })).body.count).toBe(1)
