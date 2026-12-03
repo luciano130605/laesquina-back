@@ -66,10 +66,37 @@ describe('seguridad', () => {
     expect((await api().get('/auth/me')).body.email).toBe('admin@laesquina.local')
   })
 
+  it('un sánguche armado se puede pasar al combo de su mismo precio', async () => {
+    const combo = (n: string) => catalog.combos.find((c) => c.name === n)!.id
+    const own = sandwich(['Ciabatta rústica', 'Salame', 'Queso cheddar'])
+    const id = await newOrder('Combero', [{ type: 'combo', comboId: combo('Clásico + bebida'), presetId: null, optionIds: own.optionIds }] as never)
+    const o = await getOrder(id)
+    expect(o.total).toBe(8500)
+    const line = o.lines[0] as Extract<Order['lines'][number], { type: 'combo' }>
+    expect(line.preset).toBe('Sánguche armado')
+    expect(line.options.map((x) => x.name)).toEqual(['Ciabatta rústica', 'Salame', 'Queso cheddar'])
+    expect(line.products).toEqual(['Gaseosa 500 ml'])
+    // Se puede elegir otra bebida que no cueste más (agua), pero no una que no existe en el combo.
+    const agua = catalog.products.find((p) => p.name === 'Agua 500 ml')!.id
+    const conAgua = await newOrder('Con agua', [{ type: 'combo', comboId: combo('Clásico + bebida'), optionIds: own.optionIds, productIds: [agua] }] as never)
+    const ca = (await getOrder(conAgua)).lines[0] as Extract<Order['lines'][number], { type: 'combo' }>
+    expect(ca.products).toEqual(['Agua 500 ml'])
+    expect((await getOrder(conAgua)).total).toBe(8500)
+    const preset = catalog.presets[0].id
+    const raro = await api().post('/public/orders', { customerName: 'Raro', note: '', lines: [{ type: 'combo', comboId: combo('Clásico + bebida'), productIds: [preset] }] })
+    expect(raro.status).toBe(400)
+    // Un premium ($8.000) no entra en el combo clásico.
+    const premium = sandwich(['Pebete', 'Jamón crudo'])
+    const bad = await api().post('/public/orders', { customerName: 'Vivo', note: '', lines: [{ type: 'combo', comboId: combo('Clásico + bebida'), optionIds: premium.optionIds }] })
+    expect(bad.status).toBe(400)
+  })
+
   it('el precio lo calcula el servidor (ignora lo que mande el navegador)', async () => {
     const id = await newOrder('Tramposo', [{ ...sandwich(['Pebete', 'Jamón crudo']), price: 1, total: 1 } as never])
     const o = await getOrder(id)
-    expect(o.total).toBe(catalog.shop.basePrice + 8000)
+    // $6.500 de base + $1.500 por ser fiambre premium.
+    expect(o.total).toBe(catalog.shop.basePrice + 1500)
+    expect(o.total).toBe(8000)
   })
 
   it('valida el armado (pan obligatorio)', async () => {
@@ -177,22 +204,20 @@ describe('caja: con qué se cobró', () => {
 })
 
 describe('local', () => {
-  it('valida el color y guarda el horario', async () => {
-    expect((await api().patch('/admin/shop', { accent: 'rojo' })).status).toBe(400)
-    const r = await api().patch('/admin/shop', { name: 'La Esquina', address: 'Av. Belgrano 1500' })
-    expect(r.body.address).toBe('Av. Belgrano 1500')
+  it('valida lo que se puede cambiar', async () => {
+    expect((await api().patch('/admin/shop', { minutesPerSandwich: -3 })).status).toBe(400)
   })
 
-  it('la dirección se puede cambiar y, si queda vacía, vuelve a la del local', async () => {
-    expect((await api().patch('/admin/shop', { address: 'Av. Belgrano 1502' })).body.address).toBe('Av. Belgrano 1502')
-    expect((await api().patch('/admin/shop', { address: '' })).body.address).toBe('Av. Belgrano 1500')
+  it('nombre, dirección, logo y color son fijos: el panel no los puede cambiar', async () => {
+    const r = await api().patch('/admin/shop', { name: 'Otro', address: 'Av. Belgrano 1502', logoUrl: '/x.png', accent: '#ff0000' })
+    expect(r.body).toMatchObject({ name: 'La Esquina', address: 'Av. Belgrano 1500', logoUrl: null, accent: '#e8b04b' })
+    expect((await api().post('/admin/shop/logo', { dataUrl: 'data:image/png;base64,AAAA' })).status).toBe(404)
   })
 
   it('cambiar otra cosa no borra la dirección', async () => {
-    await api().patch('/admin/shop', { closedMessage: 'Volvemos el lunes' })
     const r = await api().patch('/admin/shop', { isOpen: true })
     expect(r.body.address).toBe('Av. Belgrano 1500')
-    expect(r.body.closedMessage).toBe('Volvemos el lunes')
+    expect(r.body.closedMessage).toBe('')
   })
 
   it('cerrar sesión invalida la cookie', async () => {

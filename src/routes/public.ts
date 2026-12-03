@@ -1,6 +1,4 @@
 import { Router } from 'express'
-import { col, COLLECTIONS } from '../db/mongo.js'
-import { notFound } from '../lib/errors.js'
 import { orderLimiter } from '../middleware/security.js'
 import { getCatalog } from '../services/catalog.js'
 import * as groups from '../services/groups.js'
@@ -24,12 +22,6 @@ publicRouter.get('/catalog', async (_req, res) => {
 
 publicRouter.get('/board', async (_req, res) => {
   res.json(await orders.board())
-})
-
-publicRouter.get('/logo', async (_req, res) => {
-  const img = await col(COLLECTIONS.images).findOne({ _id: 'logo' })
-  if (!img) throw notFound('No hay logo')
-  res.set('cache-control', 'public, max-age=31536000, immutable').type(img.mime).send(Buffer.from(img.data, 'base64'))
 })
 
 /** Horarios para retirar más tarde, con lugar. */

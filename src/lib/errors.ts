@@ -3,6 +3,8 @@ export class HttpError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** Código para que el front reaccione (ej. `demo`: abrir "Creá tu cuenta"). */
+    public code?: string,
   ) {
     super(message)
   }

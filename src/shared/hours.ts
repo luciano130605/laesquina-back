@@ -1,4 +1,5 @@
-type ShopHours = { isOpen: boolean; schedule?: Schedule | undefined }
+/** `setupPending`: modo prueba (todavía no se creó la cuenta real): siempre cerrado. */
+type ShopHours = { isOpen: boolean; schedule?: Schedule | undefined; setupPending?: boolean }
 
 /** Horario de un día. `null` = ese día no abre. */
 export type DayHours = { open: string; close: string } | null
@@ -44,6 +45,7 @@ export function openBySchedule(s: Schedule, now = Date.now()): boolean {
 
 /** Si el local está tomando pedidos: según el horario o el botón manual. */
 export function isShopOpen(shop: ShopHours, now = Date.now()): boolean {
+  if (shop.setupPending) return false
   const s = scheduleOf(shop)
   return s.auto ? openBySchedule(s, now) : shop.isOpen
 }
@@ -111,4 +113,25 @@ export function dayTimes(day: DayHours, step = 30): string[] {
   for (let m = o; m < o + len; m = m === o ? Math.ceil((o + 1) / step) * step : m + step) out.push(fmt(m))
   out.push(fmt(o + len))
   return [...new Set(out)]
+}
+
+/** Cuándo abrió el local por última vez según el horario (timestamp), o null si no abre nunca. */
+export function lastOpening(s: Schedule, now = Date.now()): number | null {
+  const { day, min } = arNow(now)
+  const midnight = now - min * 60_000 - (now % 60_000)
+  for (let back = 0; back <= 7; back++) {
+    const h = s.days[(day - back + 7 * 2) % 7]
+    if (!h) continue
+    const at = midnight - back * 86_400_000 + toMin(h.open) * 60_000
+    if (at <= now) return at
+  }
+  return null
+}
+
+/** La última vez que fue "HH:MM" en Argentina (hoy o ayer). */
+export function lastDailyTime(time: string, now = Date.now()): number {
+  const { min } = arNow(now)
+  const midnight = now - min * 60_000 - (now % 60_000)
+  const at = midnight + toMin(time) * 60_000
+  return at <= now ? at : at - 86_400_000
 }

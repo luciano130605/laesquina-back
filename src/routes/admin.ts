@@ -1,18 +1,20 @@
 import { Router } from 'express'
 import { col, COLLECTIONS } from '../db/mongo.js'
 import { rangeAR } from '../lib/dates.js'
+import { env } from '../config/env.js'
 import { SESSION_COOKIE, sessionCookieOptions, verifyPassword } from '../lib/auth.js'
 import { badRequest } from '../lib/errors.js'
 import { requireAdmin } from '../middleware/auth.js'
 import { deleteItem, getCatalog, saveItem, savePositions } from '../services/catalog.js'
 import { archiveCook, createCook, listCooks, transferOrder, updateCook } from '../services/cooks.js'
 import * as orders from '../services/orders.js'
+import { setPins } from '../services/pins.js'
 import { resetForDelivery } from '../services/reset.js'
 import { getShop, updateShop } from '../services/shop.js'
 import { statsBetween } from '../services/stats.js'
 import { DEFAULT_SCHEDULING } from '../shared/types.js'
 import {
-  assignSchema, catalogSchemas, cookCreateSchema, cookPatchSchema, id, logoSchema, positionsSchema, rangeQuery, resetSchema, shopPatchSchema, statusSchema, tableParam,
+  assignSchema, catalogSchemas, cookCreateSchema, cookPatchSchema, id, pinsSchema, positionsSchema, rangeQuery, resetSchema, shopPatchSchema, statusSchema, tableParam,
 } from './schemas.js'
 
 /** Panel, caja y cocina: todo requiere sesión. */
@@ -23,7 +25,7 @@ adminRouter.use(requireAdmin)
 
 /**
  * Vaciar para entregar: borra pedidos, opiniones y todas las cuentas (también la tuya) y deja
- * la cuenta temporal laesquina@admin.com. Pide tu contraseña y escribir VACIAR.
+ * la cuenta de prueba (admin@laesquina.local). Pide tu contraseña y escribir VACIAR.
  */
 adminRouter.post('/reset', async (req, res) => {
   const { password, team, menu } = resetSchema.parse(req.body)
@@ -32,7 +34,8 @@ adminRouter.post('/reset', async (req, res) => {
   await resetForDelivery({ team, menu })
   const { maxAge: _m, ...opts } = sessionCookieOptions()
   res.clearCookie(SESSION_COOKIE, opts)
-  res.json({ ok: true })
+  // El front vuelve al login con este correo ya puesto.
+  res.json({ email: env.FIRST_ADMIN_EMAIL })
 })
 
 adminRouter.get('/catalog', async (_req, res) => {
@@ -51,22 +54,11 @@ adminRouter.patch('/shop', async (req, res) => {
   res.json(await getShop())
 })
 
-adminRouter.post('/shop/logo', async (req, res) => {
-  const { dataUrl } = logoSchema.parse(req.body)
-  const m = dataUrl.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/)
-  if (!m) throw badRequest('La imagen tiene que ser PNG, JPG o WebP')
-  const data = Buffer.from(m[2], 'base64')
-  if (data.length > 1_000_000) throw badRequest('La imagen es muy pesada (máximo 1 MB)')
-  await col(COLLECTIONS.images).replaceOne({ _id: 'logo' }, { _id: 'logo', mime: m[1], data: m[2], updatedAt: new Date().toISOString() }, { upsert: true })
-  // La versión en la URL hace que el navegador no use la imagen vieja.
-  const logoUrl = `/public/logo?v=${Date.now().toString(36)}`
-  await updateShop({ logoUrl })
-  res.json({ logoUrl })
-})
-
-adminRouter.delete('/shop/logo', async (_req, res) => {
-  await col(COLLECTIONS.images).deleteOne({ _id: 'logo' })
-  await updateShop({ logoUrl: null })
+/** Cambiar el PIN del panel o de la caja (4 números). */
+adminRouter.put('/pins', async (req, res) => {
+  const pins = pinsSchema.parse(req.body)
+  if (!pins.admin && !pins.caja) throw badRequest('Poné el PIN nuevo')
+  await setPins(pins)
   res.json({ ok: true })
 })
 

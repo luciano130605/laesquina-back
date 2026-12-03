@@ -14,7 +14,7 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     const first = err.issues[0]
     return res.status(400).json({ error: first?.message || 'Datos inválidos' })
   }
-  if (err instanceof HttpError) return res.status(err.status).json({ error: err.message })
+  if (err instanceof HttpError) return res.status(err.status).json({ error: err.message, ...(err.code ? { code: err.code } : {}) })
   // JSON mal formado o cuerpo demasiado grande (de express.json()).
   const status = (err as { status?: number; type?: string })?.status
   if (status === 413) return res.status(413).json({ error: 'El contenido es demasiado grande' })

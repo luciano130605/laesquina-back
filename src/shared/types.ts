@@ -34,6 +34,25 @@ export type Scheduling = {
 export const DEFAULT_SCHEDULING: Scheduling = { enabled: true, slotMinutes: 15, leadMinutes: 30, daysAhead: 60, maxPerSlot: 0, prepMinutes: 15 }
 export const LEAD_OPTIONS = [30, 60] as const
 
+// ---------- PIN del panel y la caja ----------
+
+/** Dónde se pide PIN: el panel o la caja (la cocina no pide). */
+export type PinArea = 'admin' | 'caja'
+/** PIN de los dos mientras no se cree la cuenta real (modo prueba). */
+export const DEFAULT_PIN = '1234'
+export const PIN_RE = /^\d{4}$/
+/**
+ * Cuándo se vuelve a pedir el PIN en cada dispositivo:
+ * nunca, cada X minutos, todos los días a una hora, o cada vez que abre el local.
+ */
+export type PinLock =
+  | { mode: 'never' }
+  | { mode: 'minutes'; minutes: number }
+  | { mode: 'daily'; time: string }
+  | { mode: 'open' }
+export const DEFAULT_PIN_LOCK: PinLock = { mode: 'open' }
+export const PIN_MINUTES = [15, 30, 60, 120, 240, 480] as const
+
 /** Un horario para retirar, con cuánto lugar le queda (null = sin límite). */
 export type Slot = { at: string; day: string; time: string; left: number | null }
 /** Un día con horarios disponibles: "2026-12-04" → "Jueves 4/12". */
@@ -70,6 +89,14 @@ export type Shop = {
   mercadoPago?: boolean
   /** Calculado por el servidor: Mercado Pago simulado (solo para probar en localhost). */
   mercadoPagoTest?: boolean
+  /** Modo prueba: todavía no se creó la cuenta real. El local figura cerrado y no hay QR. */
+  setupPending?: boolean
+  /** Cuándo se vuelve a pedir el PIN del panel y la caja. */
+  pinLock?: PinLock
+  /** Última vez que se abrió el local a mano (para "pedir el PIN cada vez que abre"). */
+  openedAt?: string | null
+  /** Cuándo se cambiaron los PIN: todos los dispositivos los vuelven a pedir. */
+  pinsChangedAt?: string | null
 }
 
 // ---------- Catálogo (lo configura el dueño) ----------
@@ -166,7 +193,15 @@ type ForWho = { who?: string }
 export type CartLine =
   | ({ type: 'sandwich'; key: string; presetId: string | null; optionIds: string[] } & ForWho)
   | ({ type: 'product'; key: string; productId: string; qty: number } & ForWho)
-  | ({ type: 'combo'; key: string; comboId: string } & ForWho)
+  /**
+   * Combo. Si trae `optionIds`, es el sánguche que armó el cliente pasado a combo
+   * (tiene que costar lo mismo que el del combo); si no, va el sánguche del combo.
+   */
+  | ({
+      type: 'combo'; key: string; comboId: string; presetId?: string | null; optionIds?: string[]
+      /** Bebida elegida para cada acompañamiento del combo (si no viene, la del combo). */
+      productIds?: string[]
+    } & ForWho)
 
 /** Lo que queda guardado: nombres y precios congelados al momento del pedido. */
 export type FrozenOption = { group: string; name: string; price: number }
@@ -319,8 +354,8 @@ export const GROUP_MAX_ITEMS = 60
 
 // ---------- Panel ----------
 
-/** `mustChange`: cuenta temporal que tiene que cambiar correo y contraseña antes de usar el panel. */
-export type Session = { email: string; name: string; mustChange?: boolean }
+/** `demo`: cuenta de prueba. Puede ver todo, pero para cambiar algo tiene que crear su cuenta. */
+export type Session = { email: string; name: string; demo?: boolean }
 
 /** Estadísticas de un período (para la pestaña "Equipo"). */
 export type CookStats = {

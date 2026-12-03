@@ -16,7 +16,30 @@ npm run dev               # http://localhost:3000
 
 Con `MONGODB_URI=memory` arranca con una **base en memoria**: el menú de ejemplo y dos cocineros. Se guarda en `.data/dev-db.json`, así reiniciar no borra lo que cargaste; borrá ese archivo para volver a empezar.
 
-**Primer ingreso** (local o Atlas): si la base no tiene ninguna cuenta, se crea sola **laesquina@admin.com / admin123** como cuenta temporal. Al entrar en `/login` pide elegir correo y contraseña propios; al guardar se cierra la sesión y se entra con los datos nuevos. Se puede cambiar con `FIRST_ADMIN_EMAIL` / `FIRST_ADMIN_PASSWORD`. `npm run create-admin` sigue sirviendo para crear más cuentas o resetear una contraseña.
+## Primer uso: modo prueba, cuenta y PIN
+
+| Qué | Dato |
+|---|---|
+| Cuenta de prueba | **admin@laesquina.local** / **admin123** |
+| PIN del panel y de la caja (modo prueba) | **1234** |
+
+1. **Modo prueba.** Si la base no tiene ninguna cuenta (base nueva, o después de *Vaciar para entregar*), se crea sola la cuenta de prueba. Con ella se recorre todo (panel, caja y cocina), pero:
+   - el local figura **cerrado** y no toma pedidos (ni para ahora ni para más tarde),
+   - **no hay QR**,
+   - cualquier cambio (guardar, cobrar, abrir el local…) abre **"Creá tu cuenta"**.
+2. **Crear la cuenta.** Se eligen el correo, la contraseña (mínimo 10 caracteres) y **los dos PIN** (4 números): uno para el **panel** y otro para la **caja**. Al crearla se cierra la sesión, se vuelve al login con el correo puesto y desde ahí el local se puede abrir. El 1234 deja de servir.
+3. **PIN.** El panel (`/admin`) y la caja (`/caja`) piden su PIN para entrar; la cocina no. En **Panel → Local → PIN del panel y la caja** se elige cuándo se vuelve a pedir en cada dispositivo:
+   - **Cada vez que abre el local** (por defecto): con horario automático, a la hora de apertura; a mano, cuando se toca "Abrir".
+   - **Cada cierto tiempo**: 15 o 30 minutos, 1, 2, 4 u 8 horas.
+   - **Todos los días a una hora** (por ejemplo, 09:00).
+   - **Nunca**: solo la primera vez en ese dispositivo.
+
+   Ahí mismo se cambian los PIN. Cuando cambian, todos los dispositivos los vuelven a pedir.
+4. **Vaciar para entregar** (Panel → Local): borra pedidos, opiniones y todas las cuentas, vuelve a la cuenta de prueba y los PIN vuelven a 1234. Opcional: también el equipo y el menú.
+
+Nombre, dirección, logo y color del local son fijos (La Esquina · Av. Belgrano 1500 · #e8b04b): el panel no los cambia.
+
+La cuenta de prueba se puede cambiar con `FIRST_ADMIN_EMAIL` / `FIRST_ADMIN_PASSWORD`. `npm run create-admin` sirve para crear más cuentas o resetear una contraseña desde la consola.
 
 ### Probar desde el celular (VS Code dev tunnels)
 
@@ -30,7 +53,7 @@ Si además querés la API por su propio túnel (puerto 3000), también funciona,
 | `npm test` | Tests de punta a punta (pedido, caja, cocina, seguridad) |
 | `npm run typecheck` | Revisa los tipos |
 | `npm run build` / `npm start` | Compila a `dist/` y lo corre (producción) |
-| `npm run create-admin -- email "Nombre"` | Crea una cuenta del panel o le cambia la contraseña |
+| `npm run create-admin -- email "Nombre"` | Crea una cuenta del panel o le cambia la contraseña (`--demo` = cuenta de prueba) |
 | `npm run seed` | Carga el menú de ejemplo si la base está vacía |
 | `npm run vapid` | Genera las claves para las notificaciones push |
 
@@ -64,14 +87,18 @@ test/                  tests con supertest
 
 | Ruta | Quién | Qué |
 |---|---|---|
-| `GET /health` | Railway | Estado (base y sockets) |
-| `POST /auth/login` · `POST /auth/logout` · `GET /auth/me` | Panel | Sesión |
-| `GET /public/catalog` · `GET /public/board` · `GET /public/logo` | Cliente / tele | Menú, llamador y logo |
+| `GET /health` | Northflank | Estado (base y sockets) |
+| `POST /auth/login` · `POST /auth/logout` · `GET /auth/me` | Panel | Sesión (`demo: true` = cuenta de prueba) |
+| `POST /auth/credentials` | Panel | Crear la cuenta real desde la de prueba (correo, contraseña y PIN) o cambiar correo y contraseña |
+| `POST /auth/pin` | Panel, caja | Comprobar el PIN (`area`: `admin` o `caja`) |
+| `GET /public/catalog` · `GET /public/board` | Cliente / tele | Menú y llamador |
 | `POST /public/orders` · `GET /public/orders/:id` | Cliente | Crear y ver su pedido |
 | `POST /public/orders/:id/{cancel,pickup,rate,push}` | Cliente | Cancelar sin pagar, "ya lo recibí", calificar, avisos |
 | `POST /public/orders/:id/mercadopago` (+ `/confirm`) | Cliente | Pagar desde el celular |
 | `/public/groups/...` | Cliente | Pedido de grupo |
-| `/admin/catalog`, `/admin/shop`, `/admin/orders`, `/admin/cooks`, `/admin/stats`, `/admin/ratings` | Panel, caja, cocina | Requieren sesión |
+| `/admin/catalog`, `/admin/shop`, `/admin/orders`, `/admin/cooks`, `/admin/stats`, `/admin/ratings` | Panel, caja, cocina | Requieren sesión. La cuenta de prueba solo puede leer (`403` con `code: "demo"`) |
+| `PUT /admin/pins` | Panel | Cambiar el PIN del panel y/o de la caja |
+| `POST /admin/reset` | Panel | Vaciar para entregar (pide contraseña y `VACIAR`) |
 | `POST /webhooks/mercadopago` | Mercado Pago | Aviso de pago |
 | `WS /ws` | Todas las pantallas | Avisos en tiempo real |
 
@@ -89,7 +116,9 @@ test/                  tests con supertest
 
 - **Sesiones en la base**: token aleatorio en cookie `httpOnly` + `SameSite=Lax` (+ `Secure` en producción). En Mongo se guarda solo el hash. Al cerrar sesión o cambiar la contraseña, se invalidan.
 - **Contraseñas** con scrypt y sal. El login no revela si un email existe y tiene límite de intentos.
-- **No hay registro abierto**: las cuentas se crean con `npm run create-admin`.
+- **No hay registro abierto**: la cuenta real se crea desde la cuenta de prueba (o con `npm run create-admin`).
+- **Cuenta de prueba**: solo lectura; el servidor rechaza cualquier cambio y no toma pedidos mientras no exista la cuenta real.
+- **PIN** del panel y la caja guardados con hash (scrypt), con límite de intentos. Mientras no se elijan, son 1234.
 - **CORS** solo para el front (`FRONT_URL`) y chequeo de `Origin` en todo cambio (anti-CSRF). El cuerpo tiene que ser JSON.
 - **Validación con Zod** de cada campo (tipo, largo y rango). Lo que no se espera se descarta.
 - **El precio lo calcula el servidor** con el menú actual. El navegador manda solo ids.
@@ -117,7 +146,7 @@ La API corre en **Northflank** (plan Sandbox, gratis y siempre encendido) con el
    | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | `npm run vapid` (opcional, para las notificaciones) |
 
 4. **Dominio**: en Northflank, *Domains* → agregar `lucianodelapena.com` (verificación TXT) y el subdominio `api.laesquina`, enlazado al puerto 3000. En el DNS (DonWeb), el `CNAME` que indica Northflank.
-5. **Primer usuario** (desde tu compu, con la URL de Atlas en el `.env`): `npm run seed` y `npm run create-admin -- dueño@mail.com "Nombre"`.
+5. **Menú y cuenta**: el menú se carga con `npm run seed` (o desde el shell del servicio: `node dist/scripts/seed.js`). La cuenta de prueba se crea sola; el dueño entra con **admin@laesquina.local / admin123** y PIN **1234**, y crea su cuenta desde el panel.
 6. En Mercado Pago, la URL del webhook es `https://api.laesquina.lucianodelapena.com/webhooks/mercadopago` (evento *Pagos*).
 
 `railway.json` queda por si algún día se pasa a Railway.

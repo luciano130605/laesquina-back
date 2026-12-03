@@ -40,6 +40,7 @@ function staffOrder(o: OrderDoc): Order {
  */
 export async function placeOrder(customerName: string, note: string, lines: CartLine[], pickupAt: string | null = null): Promise<Order> {
   const catalog = await getCatalog()
+  if (catalog.shop.setupPending) throw badRequest('El local todavía no está abierto')
   if (pickupAt && !mpAvailable()) throw badRequest('Los pedidos para más tarde se pagan con Mercado Pago, que no está disponible ahora.')
   if (!pickupAt && !isShopOpen(catalog.shop)) throw badRequest('El local está cerrado')
   // Antispam: no más de 40 pedidos sin pagar en 15 minutos.
