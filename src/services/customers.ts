@@ -100,7 +100,7 @@ export async function requestCode(email: string): Promise<{ test?: boolean }> {
   )
   await sendMail({
     to: email,
-    subject: `${code} es tu código de La Esquina`,
+    subject: `${code} es tu código de La Esquina 🥪`,
     text: `Tu código para entrar es: ${code}\n\nVence en ${CODE_MINUTES} minutos. Si no lo pediste vos, ignorá este mail.`,
   })
   return testMode() ? { test: true } : {}
@@ -288,7 +288,7 @@ export async function sendWinback(customerId: string, lastOrderAt?: string | nul
   })
   await sendMail({
     to: c.email,
-    subject: `🥪 ${first}, te extrañamos en La Esquina`,
+    subject: `${first}, te extrañamos en La Esquina 🥪`,
     text: `Hola ${first}:\n\nHace unas semanas que no pasás por La Esquina y queremos saber por qué. ¿Nos contás? Es elegir una opción (me queda lejos, está caro, me cansé del menú…) y nos ayuda a mejorar.`,
     cta: { label: 'Elegir el motivo', url: front(url) },
   })
@@ -433,7 +433,7 @@ export async function sendPromo(id: string, via: { push: boolean; mail: boolean 
     if (c.promos && (via.mail || !reached)) {
       reached = (await sendMail({
         to: c.email,
-        subject: `🥪 ${p.title}`,
+        subject: `${p.title} 🥪`,
         text: `Hola ${c.name.split(' ')[0]}:\n\n${p.body}${off}${until}`.trim(),
         cta: { label: 'Pedir ahora', url: front('/') },
       }) || !mailEnabled()) || reached
