@@ -139,6 +139,10 @@ describe('cuenta del cliente', () => {
     const sent = await req(admin).post(`/admin/promos/${r.body.id}/send`, { push: true, mail: true })
     expect(sent.body.count).toBe(1)
     expect((await req(admin).get('/admin/mails')).body[0].subject).toBe('Jueves de clientes')
+    // Solo "aviso al celular", pero no tiene avisos (iPhone): le llega por mail igual.
+    const before = (await req(admin).get('/admin/mails')).body.length
+    expect((await req(admin).post(`/admin/promos/${r.body.id}/send`, { push: true, mail: false })).body.count).toBe(1)
+    expect((await req(admin).get('/admin/mails')).body.length).toBe(before + 1)
   })
 
   it('"¿por qué dejaste de venir?": a los 20 días, una sola vez', async () => {
@@ -158,7 +162,7 @@ describe('cuenta del cliente', () => {
 
   it('el panel ve los clientes y puede canjear a mano', async () => {
     const list = (await req(admin).get('/admin/customers')).body
-    expect(list[0]).toMatchObject({ email: 'ana@mail.com', stamps: expect.any(Number) })
+    expect(list[0]).toMatchObject({ email: 'ana@mail.com', stamps: expect.any(Number), winbackAsked: true, winbackAt: null })
     const before = list[0].stamps
     await req(admin).post(`/admin/customers/${list[0].id}/stamps`, { action: 'add' })
     expect((await me()).stamps).toBe(before + 1)
