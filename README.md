@@ -14,7 +14,9 @@ cp .env.example .env      # ya viene con MONGODB_URI=memory
 npm run dev               # http://localhost:3000
 ```
 
-Con `MONGODB_URI=memory` arranca con una **base en memoria**: el menú de ejemplo, dos cocineros y un usuario de prueba (**admin@laesquina.local / laesquina123**). Se guarda en `.data/dev-db.json`, así reiniciar no borra lo que cargaste; borrá ese archivo para volver a empezar. Para usar Atlas, poné la URL en `MONGODB_URI` y creá tu usuario con `npm run create-admin`.
+Con `MONGODB_URI=memory` arranca con una **base en memoria**: el menú de ejemplo y dos cocineros. Se guarda en `.data/dev-db.json`, así reiniciar no borra lo que cargaste; borrá ese archivo para volver a empezar.
+
+**Primer ingreso** (local o Atlas): si la base no tiene ninguna cuenta, se crea sola **laesquina@admin.com / admin123** como cuenta temporal. Al entrar en `/login` pide elegir correo y contraseña propios; al guardar se cierra la sesión y se entra con los datos nuevos. Se puede cambiar con `FIRST_ADMIN_EMAIL` / `FIRST_ADMIN_PASSWORD`. `npm run create-admin` sigue sirviendo para crear más cuentas o resetear una contraseña.
 
 ### Probar desde el celular (VS Code dev tunnels)
 

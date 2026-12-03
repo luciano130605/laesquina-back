@@ -11,9 +11,9 @@ import { ensureFirstAdmin } from './services/firstAdmin.js'
 
 async function main() {
   await connectDb()
-  // Con la base en memoria arrancamos con el menú de ejemplo y un usuario de prueba.
-  if (env.MONGODB_URI === 'memory') await seedIfEmpty({ demoAdmin: true })
-  // Base nueva: la primera cuenta se crea sola y se configura desde el front.
+  // Con la base en memoria arrancamos con el menú de ejemplo.
+  if (env.MONGODB_URI === 'memory') await seedIfEmpty()
+  // Base nueva (local o Atlas): la primera cuenta se crea sola y se configura desde el front.
   await ensureFirstAdmin()
 
   const server = createServer(createApp())
