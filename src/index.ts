@@ -1,5 +1,6 @@
 import { createServer } from 'node:http'
-import { allowedOrigins, env, mpMode, pushEnabled } from './config/env.js'
+import { allowedOrigins, env, mailMode, mpMode } from './config/env.js'
+import { initPush, pushReady } from './services/push.js'
 import { closeDb, connectDb } from './db/mongo.js'
 import { logger } from './lib/logger.js'
 import { attachRealtime, closeRealtime } from './realtime/hub.js'
@@ -9,6 +10,7 @@ import { assignScheduledForToday, syncShifts } from './services/cooks.js'
 import { announceScheduledOnBoard } from './services/orders.js'
 import { ensureFirstAdmin } from './services/firstAdmin.js'
 import { runMigrations } from './services/migrations.js'
+import { runWinback } from './services/customers.js'
 
 async function main() {
   await connectDb()
@@ -18,6 +20,8 @@ async function main() {
   await ensureFirstAdmin()
   // Correcciones de datos que corren una sola vez por base.
   await runMigrations()
+  // Claves de los avisos (push): del entorno o guardadas en la base.
+  await initPush()
 
   const server = createServer(createApp())
   attachRealtime(server)
@@ -38,11 +42,16 @@ async function main() {
     announceScheduledOnBoard().catch((e) => logger.error({ err: e }, 'No se pudo actualizar el llamador'))
   }, 30_000).unref()
 
+  // Cada hora: "¿por qué dejaste de venir?" a quien compraba seguido y dejó de venir.
+  setInterval(() => {
+    runWinback().catch((e) => logger.error({ err: e }, 'No se pudo revisar quién dejó de venir'))
+  }, 60 * 60_000).unref()
+
   syncShifts().catch(() => {})
 
   server.listen(env.PORT, () => {
     logger.info(
-      { port: env.PORT, origins: [...allowedOrigins], mercadoPago: mpMode(), push: pushEnabled() },
+      { port: env.PORT, origins: [...allowedOrigins], mercadoPago: mpMode(), push: pushReady(), mail: mailMode() },
       `La Esquina API escuchando en http://localhost:${env.PORT}`,
     )
   })
