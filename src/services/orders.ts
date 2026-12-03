@@ -205,7 +205,7 @@ export async function board(): Promise<Board> {
   const today = fromDocs<Order>(await col(COLLECTIONS.orders).find({ day: dayKeyAR(), status: { $in: ['paid', 'ready'] } }).toArray())
   const pick = (o: Order) => ({ number: o.number, customerName: o.customerName })
   return {
-    shop: { name: s.name, accent: s.accent, logoUrl: s.logoUrl ?? null, tv: s.tv, isOpen: s.isOpen, schedule: s.schedule, muted: !!s.muted },
+    shop: { name: s.name, accent: s.accent, logoUrl: s.logoUrl ?? null, tv: s.tv, isOpen: s.isOpen, schedule: s.schedule, muted: !!s.muted, mercadoPago: !!s.mercadoPago },
     promos: boardPromos(catalog),
     // En la tele, los programados aparecen "en preparación" 10 minutos antes de su horario.
     preparing: today.filter((o) => inKitchen(o) && !isForLater(o, BOARD_LEAD_MINUTES)).sort((a, b) => a.number - b.number).map(pick),
