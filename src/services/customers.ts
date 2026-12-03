@@ -283,7 +283,7 @@ export async function sendWinback(customerId: string, lastOrderAt?: string | nul
   // Si tiene avisos en el celular, va por aviso (solo eso). Si no tiene (iPhone, navegador sin avisos), por mail.
   // El link lleva a elegir el motivo con un toque.
   const pushed = await pushCustomer(c, {
-    title: `🥪 ${first}, te extrañamos`,
+    title: `${first}, te extrañamos`,
     body: 'Hace unas semanas que no venís. ¿Por qué? Tocá y elegí el motivo: nos ayuda a mejorar.',
     url, tag: 'volve',
   })
@@ -429,7 +429,7 @@ export async function sendPromo(id: string, via: { push: boolean; mail: boolean 
   for (const c of customers) {
     let reached = false
     // En el aviso: título con emoji, y hasta cuándo vale.
-    if (via.push) reached = await pushCustomer(c, { title: `🥪 ${p.title}`, body: `${p.body}${off}${until}`.trim(), url: '/', tag: `promo-${p.id}` })
+    if (via.push) reached = await pushCustomer(c, { title: ` ${p.title}`, body: `${p.body}${off}${until}`.trim(), url: '/', tag: `promo-${p.id} 🥪` })
     // Por mail, a quien aceptó promos: siempre que se eligió "Mail", y también si se eligió solo
     // "Aviso" pero ese cliente no tiene avisos (iPhone, navegador sin avisos).
     if (c.promos && (via.mail || !reached)) {
