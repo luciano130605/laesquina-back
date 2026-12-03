@@ -1,16 +1,18 @@
 import { Router } from 'express'
 import { col, COLLECTIONS } from '../db/mongo.js'
 import { rangeAR } from '../lib/dates.js'
+import { SESSION_COOKIE, sessionCookieOptions, verifyPassword } from '../lib/auth.js'
 import { badRequest } from '../lib/errors.js'
 import { requireAdmin } from '../middleware/auth.js'
 import { deleteItem, getCatalog, saveItem, savePositions } from '../services/catalog.js'
 import { archiveCook, createCook, listCooks, transferOrder, updateCook } from '../services/cooks.js'
 import * as orders from '../services/orders.js'
+import { resetForDelivery } from '../services/reset.js'
 import { getShop, updateShop } from '../services/shop.js'
 import { statsBetween } from '../services/stats.js'
 import { DEFAULT_SCHEDULING } from '../shared/types.js'
 import {
-  assignSchema, catalogSchemas, cookCreateSchema, cookPatchSchema, id, logoSchema, positionsSchema, rangeQuery, shopPatchSchema, statusSchema, tableParam,
+  assignSchema, catalogSchemas, cookCreateSchema, cookPatchSchema, id, logoSchema, positionsSchema, rangeQuery, resetSchema, shopPatchSchema, statusSchema, tableParam,
 } from './schemas.js'
 
 /** Panel, caja y cocina: todo requiere sesión. */
@@ -18,6 +20,20 @@ export const adminRouter = Router()
 adminRouter.use(requireAdmin)
 
 // ---------- Local ----------
+
+/**
+ * Vaciar para entregar: borra pedidos, opiniones y todas las cuentas (también la tuya) y deja
+ * la cuenta temporal laesquina@admin.com. Pide tu contraseña y escribir VACIAR.
+ */
+adminRouter.post('/reset', async (req, res) => {
+  const { password, team, menu } = resetSchema.parse(req.body)
+  const me = await col(COLLECTIONS.users).findOne({ _id: req.user!.id })
+  if (!me || !(await verifyPassword(password, me.passwordHash))) throw badRequest('La contraseña no es correcta')
+  await resetForDelivery({ team, menu })
+  const { maxAge: _m, ...opts } = sessionCookieOptions()
+  res.clearCookie(SESSION_COOKIE, opts)
+  res.json({ ok: true })
+})
 
 adminRouter.get('/catalog', async (_req, res) => {
   res.json(await getCatalog())

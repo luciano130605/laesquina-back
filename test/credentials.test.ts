@@ -83,3 +83,29 @@ describe('primera cuenta', () => {
     }
   })
 })
+
+describe('vaciar para entregar', () => {
+  it('pide contraseña y VACIAR, borra pedidos y cuentas y deja la cuenta temporal', async () => {
+    await col(COLLECTIONS.users).insertOne({
+      _id: randomUUID(), email: 'luciano@prueba.com', name: 'Luciano',
+      passwordHash: await hashPassword('claveDeLuciano1'), createdAt: new Date().toISOString(),
+    })
+    await col(COLLECTIONS.orders).insertOne({ _id: randomUUID(), customerName: 'Prueba', status: 'pending', createdAt: new Date().toISOString() })
+    const groupsBefore = await col(COLLECTIONS.groups).countDocuments({})
+    const cookie = (await login('luciano@prueba.com', 'claveDeLuciano1')).headers['set-cookie'] as unknown as string[]
+    const send = (body: object) => request(app).post('/admin/reset').set('origin', ORIGIN).set('Cookie', cookie).send(body)
+
+    expect((await send({ password: 'mal', confirm: 'VACIAR' })).status).toBe(400)
+    expect((await send({ password: 'claveDeLuciano1', confirm: 'vaciar' })).status).toBe(400)
+    expect(await col(COLLECTIONS.orders).countDocuments({})).toBe(1)
+
+    const r = await send({ password: 'claveDeLuciano1', confirm: 'VACIAR' })
+    expect(r.status, JSON.stringify(r.body)).toBe(200)
+    expect(await col(COLLECTIONS.orders).countDocuments({})).toBe(0)
+    expect(await col(COLLECTIONS.groups).countDocuments({})).toBe(groupsBefore)
+    const users = await col(COLLECTIONS.users).find({}).toArray()
+    expect(users.map((u) => [u.email, u.mustChange])).toEqual([['laesquina@admin.com', true]])
+    expect((await request(app).get('/admin/orders/today').set('origin', ORIGIN).set('Cookie', cookie)).status).toBe(401)
+    expect((await login('laesquina@admin.com', 'admin123')).body.mustChange).toBe(true)
+  })
+})
