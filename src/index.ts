@@ -8,6 +8,7 @@ import { seedIfEmpty } from './scripts/seedData.js'
 import { assignScheduledForToday, syncShifts } from './services/cooks.js'
 import { announceScheduledOnBoard } from './services/orders.js'
 import { ensureFirstAdmin } from './services/firstAdmin.js'
+import { runMigrations } from './services/migrations.js'
 
 async function main() {
   await connectDb()
@@ -15,6 +16,8 @@ async function main() {
   if (env.MONGODB_URI === 'memory') await seedIfEmpty()
   // Base nueva (local o Atlas): la primera cuenta se crea sola y se configura desde el front.
   await ensureFirstAdmin()
+  // Correcciones de datos que corren una sola vez por base.
+  await runMigrations()
 
   const server = createServer(createApp())
   attachRealtime(server)
