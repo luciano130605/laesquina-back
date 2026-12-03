@@ -42,18 +42,44 @@ describe('cuenta temporal', () => {
     expect((await send({ currentPassword: 'temp123', email: 'temp@admin.com', password: 'unaClaveLarga1' })).status).toBe(400)
   })
 
-  it('después del cambio entra con los datos nuevos y el panel funciona', async () => {
+  it('después del cambio se cierra la sesión y entra con los datos nuevos', async () => {
     const r1 = await login('temp@admin.com', 'temp123')
     const cookie = r1.headers['set-cookie'] as unknown as string[]
     const other = (await login('temp@admin.com', 'temp123')).headers['set-cookie'] as unknown as string[]
     const r = await request(app).post('/auth/credentials').set('origin', ORIGIN).set('Cookie', cookie)
       .send({ currentPassword: 'temp123', email: 'Dueno@LaEsquina.com', password: 'unaClaveLarga1' })
     expect(r.status, JSON.stringify(r.body)).toBe(200)
-    expect(r.body).toMatchObject({ email: 'dueno@laesquina.com', mustChange: false })
-    expect((await request(app).get('/admin/orders/today').set('origin', ORIGIN).set('Cookie', cookie)).status).toBe(200)
-    // La otra sesión se cerró.
+    expect(r.body).toEqual({ email: 'dueno@laesquina.com' })
+    // Se cerraron todas las sesiones, también la de este navegador.
+    expect((await request(app).get('/admin/orders/today').set('origin', ORIGIN).set('Cookie', cookie)).status).toBe(401)
     expect((await request(app).get('/admin/orders/today').set('origin', ORIGIN).set('Cookie', other)).status).toBe(401)
     expect((await login('temp@admin.com', 'temp123')).status).toBe(401)
-    expect((await login('dueno@laesquina.com', 'unaClaveLarga1')).status).toBe(200)
+    const again = await login('dueno@laesquina.com', 'unaClaveLarga1')
+    expect(again.status).toBe(200)
+    expect(again.body.mustChange).toBe(false)
+    const fresh = again.headers['set-cookie'] as unknown as string[]
+    expect((await request(app).get('/admin/orders/today').set('origin', ORIGIN).set('Cookie', fresh)).status).toBe(200)
+  })
+})
+
+describe('primera cuenta', () => {
+  it('no crea nada si ya hay cuentas', async () => {
+    const { ensureFirstAdmin } = await import('../src/services/firstAdmin.js')
+    expect(await ensureFirstAdmin()).toBe(false)
+  })
+
+  it('con la base vacía crea la cuenta de prueba temporal', async () => {
+    const { ensureFirstAdmin } = await import('../src/services/firstAdmin.js')
+    const users = await col(COLLECTIONS.users).find({}).toArray()
+    await col(COLLECTIONS.users).deleteMany({})
+    try {
+      expect(await ensureFirstAdmin()).toBe(true)
+      const r = await login('laesquina@admin.com', 'admin123')
+      expect(r.status).toBe(200)
+      expect(r.body.mustChange).toBe(true)
+    } finally {
+      await col(COLLECTIONS.users).deleteMany({})
+      for (const u of users) await col(COLLECTIONS.users).insertOne(u)
+    }
   })
 })

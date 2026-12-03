@@ -65,10 +65,9 @@ export async function destroySession(token: string | undefined) {
   if (token) await col(COLLECTIONS.sessions).deleteOne({ _id: hashToken(token) })
 }
 
-/** Cierra todas las sesiones del usuario menos la actual. */
-export async function destroyOtherSessions(userId: string, keepToken: string | undefined) {
-  const keep = keepToken ? hashToken(keepToken) : ''
-  await col(COLLECTIONS.sessions).deleteMany({ userId, _id: { $ne: keep } })
+/** Cierra todas las sesiones del usuario (en todos los dispositivos). */
+export async function destroyAllSessions(userId: string) {
+  await col(COLLECTIONS.sessions).deleteMany({ userId })
 }
 
 export function sessionCookieOptions(): CookieOptions {

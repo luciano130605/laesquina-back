@@ -20,6 +20,13 @@ const schema = z.object({
   /** URL pública de esta API (para el webhook de Mercado Pago). */
   API_URL: z.string().url('API_URL tiene que ser una URL'),
 
+  /**
+   * Primera cuenta del panel: si la base no tiene ninguna, se crea sola con estos datos y queda
+   * marcada como temporal (al entrar obliga a elegir correo y contraseña propios).
+   */
+  FIRST_ADMIN_EMAIL: z.string().trim().toLowerCase().email().default('laesquina@admin.com'),
+  FIRST_ADMIN_PASSWORD: z.string().min(6).default('admin123'),
+
   /** Dominio de la cookie de sesión (ej. `.lucianodelapena.com`). Vacío = solo el host de la API. */
   COOKIE_DOMAIN: z.string().default(''),
 
