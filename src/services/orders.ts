@@ -5,7 +5,7 @@ import { col, COLLECTIONS, fromDoc, fromDocs } from '../db/mongo.js'
 import { dayKeyAR, nowIso } from '../lib/dates.js'
 import { badRequest, conflict, HttpError, notFound } from '../lib/errors.js'
 import { logger } from '../lib/logger.js'
-import { broadcast } from '../realtime/hub.js'
+import { broadcast, notifyCustomer } from '../realtime/hub.js'
 import { isShopOpen } from '../shared/hours.js'
 import { boardPromos, freezeLines, sandwichCount } from '../shared/pricing.js'
 import { ALLOWED_FROM, BOARD_LEAD_MINUTES, inKitchen, isForLater, statusConflict } from '../shared/types.js'
@@ -96,6 +96,8 @@ export async function placeOrder(
   const { id, ...rest } = order
   await col(COLLECTIONS.orders).insertOne({ _id: id, ...rest })
   broadcast('changed')
+  // Si usó el premio, queda reservado: su cuenta lo muestra al instante.
+  if (customerId) notifyCustomer(customerId)
   return order
 }
 
@@ -120,6 +122,11 @@ export async function moveOrder(order: OrderDoc, status: OrderStatus, extra: Rec
   // Se asigna ya, salvo que sea para otro día (ese día lo toma el reparto automático).
   if (status === 'paid' && !order.cookId && isToday(order)) await autoAssign({ ...order, status })
   broadcast('changed')
+  // Cliente con cuenta: al cobrarse (o cancelarse) cambian sus sellos y su premio.
+  if (order.customerId) {
+    notifyCustomer(order.customerId)
+    broadcast('customers', { staffOnly: true })
+  }
   if (status === 'ready') void pushReady(order)
 }
 

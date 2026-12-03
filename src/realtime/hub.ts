@@ -2,19 +2,22 @@ import type { IncomingMessage, Server } from 'node:http'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { isAllowedOrigin } from '../config/env.js'
 import { SESSION_COOKIE, userFromToken } from '../lib/auth.js'
+import { CUSTOMER_COOKIE, customerFromToken } from '../services/customers.js'
 import { logger } from '../lib/logger.js'
 
 /**
  * Tiempo real por WebSocket (ruta /ws).
  *
  * El servidor manda avisos SIN datos: {"type":"changed"} (pedidos), {"type":"catalog"}
- * (menú, precios, datos del local) o {"type":"team"} (equipo de cocina). Cada pantalla,
+ * (menú, precios, datos del local), {"type":"team"} (equipo de cocina), {"type":"promos"}
+ * (promos para clientes), {"type":"customers"} (clientes, solo el panel) o {"type":"cuenta"}
+ * (la cuenta de ESE cliente: sus sellos, premio, avisos; solo le llega a él). Cada pantalla,
  * al recibirlo, vuelve a pedir lo suyo a la API, que es la que controla los permisos.
  * Así nadie puede enterarse de pedidos ajenos escuchando el socket.
  */
-export type LiveEvent = 'changed' | 'catalog' | 'team'
+export type LiveEvent = 'changed' | 'catalog' | 'team' | 'promos' | 'customers' | 'cuenta'
 
-type Client = WebSocket & { alive: boolean; staff: boolean; ip: string }
+type Client = WebSocket & { alive: boolean; staff: boolean; ip: string; customerId: string | null }
 
 const MAX_PER_IP = 40
 const HEARTBEAT_MS = 25_000
@@ -53,13 +56,17 @@ export function attachRealtime(server: Server) {
     const ip = ipOf(req)
     if ((perIp.get(ip) ?? 0) >= MAX_PER_IP) return reject(429, 'Too Many Requests')
 
-    userFromToken(cookie(req, SESSION_COOKIE))
-      .catch(() => null)
-      .then((user) => {
+    Promise.all([
+      userFromToken(cookie(req, SESSION_COOKIE)).catch(() => null),
+      customerFromToken(cookie(req, CUSTOMER_COOKIE)).catch(() => null),
+    ])
+      .then(([user, customer]) => {
         wss!.handleUpgrade(req, socket, head, (ws) => {
           const c = ws as Client
           c.alive = true
           c.staff = !!user
+          // El cliente con cuenta (para avisarle solo a él cuando cambian sus sellos).
+          c.customerId = customer?.id ?? null
           c.ip = ip
           perIp.set(ip, (perIp.get(ip) ?? 0) + 1)
           c.on('pong', () => { c.alive = true })
@@ -95,6 +102,16 @@ export function broadcast(type: LiveEvent, { staffOnly = false } = {}) {
   for (const ws of wss.clients) {
     const c = ws as Client
     if (c.readyState === c.OPEN && (!staffOnly || c.staff)) c.send(msg)
+  }
+}
+
+/** Avisa solo a las pantallas de un cliente (su cuenta cambió: sellos, premio, avisos). */
+export function notifyCustomer(customerId: string | null | undefined) {
+  if (!wss || !customerId) return
+  const msg = JSON.stringify({ type: 'cuenta' })
+  for (const ws of wss.clients) {
+    const c = ws as Client
+    if (c.readyState === c.OPEN && c.customerId === customerId) c.send(msg)
   }
 }
 
