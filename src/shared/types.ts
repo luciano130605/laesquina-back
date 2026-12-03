@@ -311,7 +311,7 @@ export type RatingInput = { rating: number; tags: string[]; comment: string }
 
 export const RATING_TAGS = {
   good: ['Riquísimo', 'Rápido', 'Bien armado', 'Buena atención', 'Buen precio'],
-  bad: ['Tardó mucho', 'Faltó algo', 'Llegó frío', 'Mal armado', 'Caro'],
+  bad: ['Tardó mucho', 'Faltó algo', 'Mal armado', 'Caro'],
 } as const
 
 /** Lo mínimo de la cocina para estimar el tiempo (sin nombres de otros clientes). */
