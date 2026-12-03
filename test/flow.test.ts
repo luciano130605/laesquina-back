@@ -66,6 +66,14 @@ describe('seguridad', () => {
     expect((await api().get('/auth/me')).body.email).toBe('admin@laesquina.local')
   })
 
+  it('la tele muestra los combos con sánguche y bebida a elección', async () => {
+    const board = (await api().get('/public/board')).body
+    const clasico = board.promos.find((p: { name: string }) => p.name === 'Clásico + bebida')
+    expect(clasico.items).toEqual(['Cualquier sánguche de $ 6.500', 'Gaseosa 500 ml o Agua 500 ml'])
+    expect(clasico.description).toBe('Cualquier sánguche clásico con gaseosa o agua')
+    expect(board.promos.find((p: { name: string }) => p.name === 'Premium + bebida').items[0]).toBe('Cualquier sánguche de $ 8.000')
+  })
+
   it('un sánguche armado se puede pasar al combo de su mismo precio', async () => {
     const combo = (n: string) => catalog.combos.find((c) => c.name === n)!.id
     const own = sandwich(['Ciabatta rústica', 'Salame', 'Queso cheddar'])

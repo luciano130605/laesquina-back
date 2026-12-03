@@ -26,6 +26,20 @@ const MIGRATIONS: { id: string; run: () => Promise<void> }[] = [
       }
     },
   },
+  {
+    // Los combos ahora son "cualquier sánguche de ese precio + bebida a elección".
+    id: '2026-12-combos-a-eleccion',
+    async run() {
+      await col(COLLECTIONS.combos).updateOne(
+        { name: 'Clásico + bebida', description: 'Jamón y queso con gaseosa' },
+        { $set: { description: 'Cualquier sánguche clásico con gaseosa o agua' } },
+      )
+      await col(COLLECTIONS.combos).updateOne(
+        { name: 'Premium + bebida', description: 'Crudo y queso con gaseosa' },
+        { $set: { description: 'Cualquier sánguche premium con gaseosa o agua' } },
+      )
+    },
+  },
 ]
 
 export async function runMigrations() {

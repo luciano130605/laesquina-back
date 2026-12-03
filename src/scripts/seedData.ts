@@ -43,8 +43,8 @@ export function buildMenu(uid: () => string = randomUUID) {
   const pid = (n: string) => products.find((p) => p.name === n)!.id
   const preset = (n: string) => presets.find((p) => p.name === n)!.id
   const combos: Combo[] = ([
-    ['Clásico + bebida', 'Jamón y queso con gaseosa', 'Jamón y queso', ['Gaseosa 500 ml'], 8500],
-    ['Premium + bebida', 'Crudo y queso con gaseosa', 'Crudo y queso', ['Gaseosa 500 ml'], 10000],
+    ['Clásico + bebida', 'Cualquier sánguche clásico con gaseosa o agua', 'Jamón y queso', ['Gaseosa 500 ml'], 8500],
+    ['Premium + bebida', 'Cualquier sánguche premium con gaseosa o agua', 'Crudo y queso', ['Gaseosa 500 ml'], 10000],
   ] as [string, string, string, string[], number][]).map(([name, description, p, prods, price], i) => ({
     id: uid(), name, description, presetId: preset(p), productIds: prods.map(pid), price, available: true, position: i,
   }))

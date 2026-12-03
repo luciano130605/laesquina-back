@@ -325,7 +325,7 @@ export type PublicOrder = Omit<Order, 'cookId' | 'transfers'> & {
 export type PushSubscriptionJSON = { endpoint: string; keys: { p256dh: string; auth: string } }
 
 export type Board = {
-  shop: Pick<Shop, 'name' | 'accent' | 'logoUrl' | 'tv' | 'isOpen' | 'schedule' | 'muted'>
+  shop: Pick<Shop, 'name' | 'accent' | 'logoUrl' | 'tv' | 'isOpen' | 'schedule' | 'muted' | 'mercadoPago'>
   preparing: { number: number; customerName: string }[]
   ready: { number: number; customerName: string }[]
   /** Combos (o sánguches de la casa) para mostrar cuando no hay pedidos. */

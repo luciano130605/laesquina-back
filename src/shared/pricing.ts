@@ -109,6 +109,22 @@ export function comboProblem(catalog: Catalog, combo: Combo): string | null {
   return null
 }
 
+const money = (n: number) => `$ ${n.toLocaleString('es-AR')}`
+
+/**
+ * Lo que ofrece el combo, para el menú y la tele: el sánguche se elige (cualquiera de su precio)
+ * y la bebida también. Ej.: ["Cualquier sánguche de $ 6.500", "Gaseosa 500 ml o Agua 500 ml"].
+ */
+export function comboOffer(catalog: Catalog, combo: Combo): string[] {
+  const tier = comboSandwichPrice(catalog, combo)
+  const sandwich = tier != null ? `Cualquier sánguche de ${money(tier)}` : comboContents(catalog, combo)[0]
+  const extras = combo.productIds.map((id) => {
+    const choices = comboChoices(catalog, id).filter((p) => p.available)
+    return choices.length > 1 ? choices.map((p) => p.name).join(' o ') : catalog.products.find((p) => p.id === id)?.name ?? '¿?'
+  })
+  return [sandwich, ...extras]
+}
+
 export function comboContents(catalog: Catalog, combo: Combo) {
   const preset = catalog.presets.find((p) => p.id === combo.presetId)
   return [preset?.name ?? '¿?', ...combo.productIds.map((id) => catalog.products.find((p) => p.id === id)?.name ?? '¿?')]
@@ -124,7 +140,7 @@ export function boardPromos(catalog: Catalog): Promo[] {
     .filter((c) => !comboProblem(catalog, c))
     .map((c) => {
       const regular = comboRegularPrice(catalog, c)
-      return { name: c.name, description: c.description, items: comboContents(catalog, c), price: c.price, regular: regular > c.price ? regular : null }
+      return { name: c.name, description: c.description, items: comboOffer(catalog, c), price: c.price, regular: regular > c.price ? regular : null }
     })
   if (combos.length) return combos.slice(0, 8)
   const names = new Map(catalog.options.map((o) => [o.id, o.name]))
