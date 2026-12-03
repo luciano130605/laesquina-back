@@ -21,7 +21,7 @@ export function buildMenu(uid: () => string = randomUUID) {
       ['Jamón cocido natural', PREMIUM], ['Jamón crudo', PREMIUM], ['Lomo con hierbas', PREMIUM], ['Mortadela con pistacho', PREMIUM],
     ]],
     ['Queso', 0, 1, [['Queso dambo', 0], ['Queso tybo', 0], ['Queso cheddar', 0]]],
-    ['Toppings', 0, 2, [['Lechuga', 0], ['Tomate', 0], ['Rúcula', 0], ['Huevo', 0], ['Aceitunas', 0]]],
+    ['Toppings', 0, 2, [['Lechuga', 0], ['Tomate', 0], ['Rúcula', 0], ['Huevo', 0]]],
   ]
   const groups: Group[] = []
   const options: Option[] = []
