@@ -11,6 +11,13 @@ import {
 } from '../shared/loyalty.js'
 import type { Order, PushSubscriptionJSON } from '../shared/types.js'
 import { sendMail } from './mail.js'
+import { broadcast, notifyCustomer } from '../realtime/hub.js'
+
+/** Cambió algo de un cliente: lo ve al instante en sus pantallas y el panel en "Clientes". */
+function changed(customerId?: string | null) {
+  notifyCustomer(customerId)
+  broadcast('customers', { staffOnly: true })
+}
 import { sendPush } from './push.js'
 
 /**
@@ -141,6 +148,7 @@ export async function verifyCode(input: { email: string; code: string; name?: st
   }
   if (order) await linkOrder(c.id, order.id)
   await col(COLLECTIONS.customers).updateOne({ _id: c.id }, { $set: { lastLoginAt: nowIso() } })
+  changed(c.id)
   return { token: await createCustomerSession(c.id), created, customerId: c.id }
 }
 
@@ -152,6 +160,7 @@ export async function linkOrder(customerId: string, orderId: string) {
   if (o.customerId) throw badRequest('Ese pedido ya está en otra cuenta.')
   if (Date.now() - Date.parse(o.createdAt) > 7 * 86400_000) throw badRequest('Ese pedido es muy viejo para sumar sellos.')
   await col(COLLECTIONS.orders).updateOne({ _id: orderId, customerId: null }, { $set: { customerId } })
+  changed(customerId)
 }
 
 // ---------- Sellos ----------
@@ -218,6 +227,7 @@ export async function updateCustomer(id: string, patch: { name?: string; promos?
   if (patch.name !== undefined) set.name = patch.name
   if (patch.promos !== undefined) set.promos = patch.promos
   if (Object.keys(set).length) await col(COLLECTIONS.customers).updateOne({ _id: id }, { $set: set })
+  changed(id)
 }
 
 export async function saveCustomerPush(id: string, sub: PushSubscriptionJSON) {
@@ -226,16 +236,20 @@ export async function saveCustomerPush(id: string, sub: PushSubscriptionJSON) {
   // Hasta 5 celulares por cuenta.
   const subs = (c.pushSubs ?? []).filter((x) => x.endpoint !== sub.endpoint).slice(-4)
   await col(COLLECTIONS.customers).updateOne({ _id: id }, { $set: { pushSubs: [...subs, sub] } })
+  changed(id)
 }
 
 export async function removeCustomerPush(id: string, endpoint: string) {
   const c = await customerById(id)
   if (!c) return
   await col(COLLECTIONS.customers).updateOne({ _id: id }, { $set: { pushSubs: (c.pushSubs ?? []).filter((x) => x.endpoint !== endpoint) } })
+  changed(id)
 }
 
 /** Borrar la cuenta: los pedidos quedan (son del local) pero sin la cuenta. */
 export async function deleteCustomer(id: string) {
+  // Primero el aviso (sus otras pantallas recargan y quedan sin cuenta).
+  setTimeout(() => changed(id), 200)
   await col(COLLECTIONS.orders).updateMany({ customerId: id }, { $set: { customerId: null } })
   await col(COLLECTIONS.customerSessions).deleteMany({ customerId: id })
   await col(COLLECTIONS.winback).deleteMany({ customerId: id })
@@ -261,6 +275,7 @@ export async function sendWinback(customerId: string, lastOrderAt: string | null
   if (!c) throw notFound('No existe la cuenta')
   const token = randomBytes(18).toString('base64url')
   await col(COLLECTIONS.customers).updateOne({ _id: c.id }, { $set: { winbackToken: token, winbackOrderAt: lastOrderAt } })
+  broadcast('customers', { staffOnly: true })
   const url = `/volve/${token}`
   const first = c.name.split(' ')[0]
   const pushed = await pushCustomer(c, {
@@ -311,6 +326,7 @@ export async function answerWinback(token: string, reason: string, comment: stri
   const c = await winbackByToken(token)
   await col(COLLECTIONS.winback).insertOne({ _id: randomUUID(), customerId: c.id, name: c.name, reason, comment, at: nowIso() })
   await col(COLLECTIONS.customers).updateOne({ _id: c.id }, { $set: { winbackToken: null } })
+  broadcast('customers', { staffOnly: true })
 }
 
 // ---------- Panel ----------
@@ -337,6 +353,7 @@ export async function adjustStamps(id: string, action: 'add' | 'remove' | 'redee
   if (action === 'redeem' && b.rewards < 1) throw badRequest('Todavía no tiene un premio.')
   const move: StampMove = { at: nowIso(), earned: action === 'add' ? 1 : action === 'remove' ? -1 : 0, redeemed: action === 'redeem' ? 1 : 0 }
   await col(COLLECTIONS.customers).updateOne({ _id: id }, { $set: { adjustments: [...(c.adjustments ?? []), move] } })
+  changed(id)
 }
 
 export async function listPromos() {
@@ -348,15 +365,35 @@ export async function savePromo(id: string | null, input: { title: string; body:
   if (id) {
     const r = await col(COLLECTIONS.promos).updateOne({ _id: id }, { $set: input })
     if (!r.matchedCount) throw notFound('No existe la promo')
+    promosChanged()
     return id
   }
   const newId = randomUUID()
   await col(COLLECTIONS.promos).insertOne({ _id: newId, ...input, createdAt: nowIso(), sentAt: null, sentVia: [], sentCount: 0 })
+  promosChanged()
   return newId
 }
 
 export async function deletePromo(id: string) {
   await col(COLLECTIONS.promos).deleteOne({ _id: id })
+  promosChanged()
+}
+
+/** Las promos cambiaron: el menú, Mi cuenta y el panel se actualizan solos. */
+let lastActive = ''
+function promosChanged() {
+  lastActive = ''
+  broadcast('promos')
+}
+
+/**
+ * Lo corre el servidor cada minuto: si una promo empezó o terminó por la hora
+ * (sin que nadie toque nada), avisa igual para que desaparezca o aparezca sola.
+ */
+export async function watchPromos(now = Date.now()) {
+  const ids = (await activePromos(now)).map((p) => p.id).sort().join(',')
+  if (lastActive && ids !== lastActive) broadcast('promos')
+  lastActive = ids
 }
 
 /** El dueño elige cuándo y por dónde: push, mail o los dos. Devuelve a cuántos les llegó. */
@@ -384,6 +421,7 @@ export async function sendPromo(id: string, via: { push: boolean; mail: boolean 
   }
   const sentVia = [...(via.push ? ['push'] : []), ...(via.mail ? ['mail'] : [])]
   await col(COLLECTIONS.promos).updateOne({ _id: id }, { $set: { sentAt: nowIso(), sentVia, sentCount: count } })
+  broadcast('promos', { staffOnly: true })
   return count
 }
 

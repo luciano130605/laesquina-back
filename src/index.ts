@@ -10,7 +10,7 @@ import { assignScheduledForToday, syncShifts } from './services/cooks.js'
 import { announceScheduledOnBoard } from './services/orders.js'
 import { ensureFirstAdmin } from './services/firstAdmin.js'
 import { runMigrations } from './services/migrations.js'
-import { runWinback } from './services/customers.js'
+import { runWinback, watchPromos } from './services/customers.js'
 
 async function main() {
   await connectDb()
@@ -46,6 +46,12 @@ async function main() {
   setInterval(() => {
     runWinback().catch((e) => logger.error({ err: e }, 'No se pudo revisar quién dejó de venir'))
   }, 60 * 60_000).unref()
+
+  // Cada minuto: si una promo empezó o terminó por la hora, las pantallas se enteran solas.
+  setInterval(() => {
+    watchPromos().catch((e) => logger.error({ err: e }, 'No se pudieron revisar las promos'))
+  }, 60_000).unref()
+  watchPromos().catch(() => {})
 
   syncShifts().catch(() => {})
 

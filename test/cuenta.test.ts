@@ -1,4 +1,8 @@
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import request from 'supertest'
+import WebSocket from 'ws'
+import { attachRealtime, closeRealtime } from '../src/realtime/hub.js'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { connectDb } from '../src/db/mongo.js'
@@ -157,6 +161,41 @@ describe('cuenta del cliente', () => {
     const before = list[0].stamps
     await req(admin).post(`/admin/customers/${list[0].id}/stamps`, { action: 'add' })
     expect((await me()).stamps).toBe(before + 1)
+  })
+
+  it('todo en vivo por WebSocket: promos para todos, la cuenta solo a su dueño, clientes solo al panel', async () => {
+    const server: Server = createServer(app)
+    attachRealtime(server)
+    await new Promise<void>((r) => server.listen(0, r))
+    const url = `ws://127.0.0.1:${(server.address() as AddressInfo).port}/ws`
+    const open = (cookies: string[]) => new Promise<{ got: string[]; ws: WebSocket }>((resolve) => {
+      const ws = new WebSocket(url, { headers: { origin: ORIGIN, cookie: cookies.map((c) => c.split(';')[0]).join('; ') } })
+      const got: string[] = []
+      ws.on('message', (d) => {
+        const { type } = JSON.parse(String(d))
+        if (type === 'hello') resolve({ got, ws })
+        else got.push(type)
+      })
+    })
+    const [ana, anon, panel] = await Promise.all([open(client), open([]), open(admin)])
+    const wait = () => new Promise((r) => setTimeout(r, 150))
+
+    const customerId = (await req(admin).get('/admin/customers')).body[0].id
+    await req(admin).post(`/admin/customers/${customerId}/stamps`, { action: 'add' })
+    await wait()
+    expect(ana.got).toContain('cuenta')
+    expect(anon.got).not.toContain('cuenta')
+    expect(panel.got).toContain('customers')
+    expect(anon.got).not.toContain('customers')
+
+    await req(admin).post('/admin/promos', { title: 'Viernes', body: '', percent: 5, startsAt: new Date().toISOString(), endsAt: null })
+    await wait()
+    expect(anon.got).toContain('promos')
+    expect(ana.got).toContain('promos')
+
+    for (const c of [ana, anon, panel]) c.ws.close()
+    closeRealtime()
+    await new Promise((r) => server.close(r))
   })
 
   it('borrar la cuenta', async () => {
