@@ -158,6 +158,32 @@ La API corre en **Northflank** (plan Sandbox, gratis y siempre encendido) con el
 
 `railway.json` queda por si algún día se pasa a Railway.
 
+## Copia de la base
+
+Todos los días a las 03:17 (hora de Buenos Aires) la GitHub Action **Copia de la base** (`.github/workflows/backup.yml`) guarda toda la base de Atlas en un archivo cifrado y lo deja 30 días en *Actions → Copia de la base → la corrida del día → Artifacts*. Como el repo es público, el archivo está cifrado (AES-256-GCM): sin la frase no se puede leer. Si una corrida falla, GitHub te avisa por mail.
+
+Para que ande, en GitHub → *Settings → Secrets and variables → Actions*:
+
+| Secreto | Valor |
+| --- | --- |
+| `BACKUP_MONGODB_URI` | URL de Atlas de un usuario **de solo lectura** (en Atlas: *Database Access → Add new user*, rol *Read only* sobre la base `laesquina`) |
+| `BACKUP_PASSPHRASE` | una frase larga (16 caracteres o más). **Guardala aparte**: sin ella las copias no se pueden abrir |
+
+Si la base no se llama `laesquina`, agregá la variable `MONGODB_DB` en la pestaña *Variables*. Para probarla, *Actions → Copia de la base → Run workflow*.
+
+**Volver a cargar una copia** (bajá el `.zip` del artifact y descomprimilo):
+
+```bash
+# Primero en una base nueva, para revisar que esté todo:
+MONGODB_URI="url de atlas" MONGODB_DB=laesquina-prueba BACKUP_PASSPHRASE="la frase" npm run restore -- laesquina-2026-12-04.lebk
+# Recién después, si hace falta, en la real (pisa lo que haya):
+MONGODB_URI="url de atlas" MONGODB_DB=laesquina BACKUP_PASSPHRASE="la frase" npm run restore -- laesquina-2026-12-04.lebk --force
+```
+
+También se puede hacer una copia a mano: `npm run backup` (usa `MONGODB_URI` y `BACKUP_PASSPHRASE` del `.env`) y queda en `backup/`.
+
+> GitHub apaga las tareas programadas de los repos públicos que pasan 60 días sin commits (avisa por mail antes). Si pasa, se vuelven a prender con un botón en *Actions*.
+
 ## Cuenta del cliente
 
 - La **primera compra es sin cuenta**. En "¡Buen provecho!" se le ofrece crearla: mail → código de 6 números (sin contraseña). Ese pedido ya suma sus sellos.

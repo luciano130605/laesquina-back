@@ -15,6 +15,8 @@
     "test": "vitest run",
     "create-admin": "tsx --env-file-if-exists=.env src/scripts/create-admin.ts",
     "seed": "tsx --env-file-if-exists=.env src/scripts/seed.ts",
+    "backup": "tsx src/scripts/backup.ts",
+    "restore": "tsx src/scripts/restore.ts",
     "vapid": "tsx src/scripts/vapid.ts",
     "test:watch": "vitest",
     "check": "npm run typecheck && npm test",
