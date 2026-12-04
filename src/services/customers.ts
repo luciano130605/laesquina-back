@@ -11,7 +11,7 @@ import {
 } from '../shared/loyalty.js'
 import type { Order, PushSubscriptionJSON } from '../shared/types.js'
 import { sendMail } from './mail.js'
-import { broadcast, notifyCustomer } from '../realtime/hub.js'
+import { broadcast, notifyAllCustomers, notifyCustomer } from '../realtime/hub.js'
 
 /** Cambió algo de un cliente: lo ve al instante en sus pantallas y el panel en "Clientes". */
 function changed(customerId?: string | null) {
@@ -392,6 +392,7 @@ let lastActive = ''
 function promosChanged() {
   lastActive = ''
   broadcast('promos')
+  notifyAllCustomers()
 }
 
 /**
@@ -400,7 +401,7 @@ function promosChanged() {
  */
 export async function watchPromos(now = Date.now()) {
   const ids = (await activePromos(now)).map((p) => p.id).sort().join(',')
-  if (lastActive && ids !== lastActive) broadcast('promos')
+  if (lastActive && ids !== lastActive) { broadcast('promos'); notifyAllCustomers() }
   lastActive = ids
 }
 

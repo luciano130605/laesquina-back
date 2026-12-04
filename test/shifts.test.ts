@@ -1,5 +1,5 @@
 import request from 'supertest'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { connectDb } from '../src/db/mongo.js'
 import { seedIfEmpty } from '../src/scripts/seedData.js'
@@ -28,6 +28,9 @@ const week = (h: { open: string; close: string } | null) => Array(7).fill(h)
 
 describe('turnos con horario', () => {
   let cook: Cook
+  // Mediodía fijo: cerca de la medianoche "ahora ± 1 h" cruza de día y el turno no es válido.
+  beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-02T15:00:00Z') }) })
+  afterAll(() => { vi.useRealTimers() })
 
   it('con horario que incluye ahora, queda en turno solo', async () => {
     cook = (await send('get', '/admin/cooks')).body[0]

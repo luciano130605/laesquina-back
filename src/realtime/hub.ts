@@ -2,7 +2,7 @@ import type { IncomingMessage, Server } from 'node:http'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { isAllowedOrigin } from '../config/env.js'
 import { SESSION_COOKIE, userFromToken } from '../lib/auth.js'
-import { CUSTOMER_COOKIE, customerFromToken } from '../services/customers.js'
+import { CUSTOMER_COOKIE, customerById, customerFromToken, customerMe } from '../services/customers.js'
 import { logger } from '../lib/logger.js'
 
 /**
@@ -11,8 +11,8 @@ import { logger } from '../lib/logger.js'
  * El servidor manda avisos SIN datos: {"type":"changed"} (pedidos), {"type":"catalog"}
  * (menú, precios, datos del local), {"type":"team"} (equipo de cocina), {"type":"promos"}
  * (promos para clientes), {"type":"customers"} (clientes, solo el panel) o {"type":"cuenta"}
- * (la cuenta de ESE cliente: sus sellos, premio, avisos; solo le llega a él). Cada pantalla,
- * al recibirlo, vuelve a pedir lo suyo a la API, que es la que controla los permisos.
+ * (la cuenta de ESE cliente: sus sellos, premio, avisos; solo le llega a él, y con los datos
+ * adentro). Con los demás, cada pantalla vuelve a pedir lo suyo a la API, que controla los permisos.
  * Así nadie puede enterarse de pedidos ajenos escuchando el socket.
  */
 export type LiveEvent = 'changed' | 'catalog' | 'team' | 'promos' | 'customers' | 'cuenta'
@@ -105,14 +105,35 @@ export function broadcast(type: LiveEvent, { staffOnly = false } = {}) {
   }
 }
 
-/** Avisa solo a las pantallas de un cliente (su cuenta cambió: sellos, premio, avisos). */
+/** La cuenta de un cliente tal como la ve él (sellos, premio, promos). */
+async function snapshot(customerId: string) {
+  const c = await customerById(customerId)
+  return c ? customerMe(c) : null
+}
+
+const customerSockets = (customerId: string) =>
+  [...(wss?.clients ?? [])].filter((ws) => (ws as Client).readyState === ws.OPEN && (ws as Client).customerId === customerId) as Client[]
+
+/**
+ * Le manda a las pantallas de un cliente su cuenta actualizada (sellos, premio, promos),
+ * con los datos adentro: {"type":"cuenta","me":{...}}. Solo le llega a él.
+ * Si no se puede armar, manda el aviso solo y la pantalla la pide a la API.
+ */
 export function notifyCustomer(customerId: string | null | undefined) {
   if (!wss || !customerId) return
-  const msg = JSON.stringify({ type: 'cuenta' })
-  for (const ws of wss.clients) {
-    const c = ws as Client
-    if (c.readyState === c.OPEN && c.customerId === customerId) c.send(msg)
-  }
+  const targets = customerSockets(customerId)
+  if (!targets.length) return
+  const send = (payload: object) => { const msg = JSON.stringify(payload); for (const c of targets) if (c.readyState === c.OPEN) c.send(msg) }
+  snapshot(customerId)
+    .then((me) => send({ type: 'cuenta', me }))
+    .catch((err) => { logger.warn({ err }, 'No se pudo armar la cuenta para el WebSocket'); send({ type: 'cuenta' }) })
+}
+
+/** A todos los clientes conectados, su cuenta (por ejemplo, cambió una promo). */
+export function notifyAllCustomers() {
+  const ids = new Set<string>()
+  for (const ws of wss?.clients ?? []) { const c = ws as Client; if (c.customerId) ids.add(c.customerId) }
+  for (const id of ids) notifyCustomer(id)
 }
 
 export function closeRealtime() {
