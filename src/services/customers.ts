@@ -184,7 +184,22 @@ export async function balanceOf(c: CustomerDoc) {
 async function pendingRewards(customerId: string) {
   const docs = await col(COLLECTIONS.orders).find({ customerId, status: 'pending' }).toArray()
   const fresh = Date.now() - 15 * 60_000
-  return fromDocs<Order>(docs).filter((o) => Date.parse(o.createdAt) > fresh && o.lines.some((l) => l.type !== 'product' && l.reward)).length
+  const inOrders = fromDocs<Order>(docs).filter((o) => Date.parse(o.createdAt) > fresh && o.lines.some((l) => l.type !== 'product' && l.reward)).length
+  // En pedidos de grupo abiertos: el premio queda reservado desde que paga su parte.
+  const groups = (await col(COLLECTIONS.groupOrders).find({ status: { $in: ['open', 'closing'] } }).toArray()) as unknown as {
+    members: { customerId: string | null; paid: { reward: boolean } | null }[]
+  }[]
+  const inGroups = groups.reduce((n, g) => n + g.members.filter((m) => m.customerId === customerId && m.paid?.reward).length, 0)
+  return inOrders + inGroups
+}
+
+/** Lo que pagó en un pedido de grupo ya salió a la cocina: suma sus sellos (y usa su premio). */
+export async function creditGroupStamps(customerId: string, earned: number, redeemed: number) {
+  const c = await customerById(customerId)
+  if (!c || (!earned && !redeemed)) return
+  const move: StampMove = { at: nowIso(), earned, redeemed }
+  await col(COLLECTIONS.customers).updateOne({ _id: customerId }, { $set: { adjustments: [...(c.adjustments ?? []), move] } })
+  changed(customerId)
 }
 
 /** ¿Puede usar un premio en un pedido nuevo? */

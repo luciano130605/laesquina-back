@@ -85,19 +85,6 @@ describe('pedidos para retirar más tarde', () => {
     expect((await get('/public/board')).body.preparing).toHaveLength(0)
   })
 
-  it('pedido de grupo para más tarde: el organizador elige el horario y lo paga todo', async () => {
-    const g = (await post('/public/groups', { hostName: 'Oficina' })).body
-    await post(`/public/groups/${g.id}/items`, { memberId: 'm1', who: 'Ana', lines: [line()] })
-    await post(`/public/groups/${g.id}/items`, { memberId: 'm2', who: 'Beto', lines: [line(), line()] })
-    const a: SlotsAnswer = (await get('/public/slots')).body
-    const sent = await post(`/public/groups/${g.id}/send`, { hostToken: g.hostToken, note: '', pickupAt: a.slots[2].at })
-    expect(sent.status, JSON.stringify(sent.body)).toBe(200)
-    const o: PublicOrder = (await get(`/public/orders/${sent.body.orderId}`)).body
-    expect(o.pickupAt).toBe(a.slots[2].at)
-    expect(o.lines).toHaveLength(3)
-    expect(o.customerName).toBe('Oficina')
-  })
-
   it('el pago rechazado no lo marca pagado', async () => {
     const a: SlotsAnswer = (await get('/public/slots')).body
     const r = await post('/public/orders', { customerName: 'Caro', note: '', lines: [line()], pickupAt: a.slots[0].at })

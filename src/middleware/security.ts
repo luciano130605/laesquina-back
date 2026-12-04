@@ -91,3 +91,12 @@ export const orderLimiter = rateLimit({
   legacyHeaders: false,
   message: message('Hiciste muchos pedidos seguidos. Esperá unos minutos o pedí en la caja.'),
 })
+
+/** Sumarse a un grupo: en una oficina se suman todos desde la misma red (misma IP). */
+export const groupJoinLimiter = rateLimit({
+  windowMs: 10 * 60_000,
+  limit: 60,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  message: message('Demasiados intentos seguidos. Esperá unos minutos.'),
+})

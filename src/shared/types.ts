@@ -301,6 +301,8 @@ export type Order = {
   customerId?: string | null
   /** Pedido hecho a distancia (sin escanear el QR): se paga sí o sí con Mercado Pago. */
   remote?: boolean
+  /** Salió de un pedido de grupo (cada uno ya pagó lo suyo). */
+  groupId?: string
   /** Lo que sumaban los productos antes de los descuentos (solo si hubo descuentos). */
   subtotal?: number
   /** Premio y promos aplicados. `total` ya los tiene descontados. */
@@ -348,22 +350,53 @@ export type Board = {
 
 // ---------- Pedidos de grupo ----------
 
+/** Cómo se paga un pedido de grupo: cada uno lo suyo, o el que organiza paga todo. */
+export type GroupPayMode = 'each' | 'host'
+
 /** Lo que sumó cada persona al grupo. */
 export type GroupItem = { id: string; memberId: string; who: string; line: CartLine; addedAt: string }
 
-/** Un pedido de grupo: cada uno suma lo suyo y el organizador lo envía como un solo pedido. */
+/** Una persona del grupo, con lo que le toca pagar (con sus descuentos si tiene cuenta). */
+export type GroupMember = {
+  id: string
+  name: string
+  host: boolean
+  /** Entró con su cuenta: suma sellos y usa sus promos. */
+  linked: boolean
+  paid: boolean
+  subtotal: number
+  discounts: { label: string; amount: number }[]
+  total: number
+  /** Sellos que suma lo suyo. */
+  stamps: number
+}
+
+/**
+ * Un pedido de grupo: cada uno suma lo suyo desde su celular. Se cierra solo
+ * `GROUP_CLOSE_MINUTES` antes de la hora de retiro y va a la cocina como un solo pedido,
+ * a nombre de quien lo retira.
+ */
 export type GroupOrder = {
   id: string
   hostName: string
   status: 'open' | 'sent' | 'cancelled' | 'expired'
+  payMode: GroupPayMode
+  pickupAt: string
+  closesAt: string
+  /** Quién lo retira (lo elige el que organiza). */
+  pickerId: string | null
   orderId: string | null
+  /** El pedido que salió a la cocina: número y estado. */
+  order: { number: number; status: OrderStatus } | null
   createdAt: string
-  expiresAt: string
+  members: GroupMember[]
   items: GroupItem[]
+  total: number
 }
 
-/** Un grupo abierto dura 2 horas. */
-export const GROUP_HOURS = 2
+/** Hasta cuántas personas, y cuánto antes de la hora de retiro se cierra. */
+export const GROUP_MAX_MEMBERS = 15
+export const GROUP_CLOSE_MINUTES = 15
 export const GROUP_MAX_ITEMS = 60
 
 // ---------- Panel ----------

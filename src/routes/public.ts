@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { orderLimiter } from '../middleware/security.js'
+import { groupJoinLimiter, orderLimiter } from '../middleware/security.js'
 import { getCatalog } from '../services/catalog.js'
 import * as groups from '../services/groups.js'
 import * as orders from '../services/orders.js'
@@ -8,7 +8,7 @@ import { availableSlots } from '../services/slots.js'
 import { answerWinback, winbackByToken } from '../services/customers.js'
 import { getShop } from '../services/shop.js'
 import {
-  addToGroupSchema, createGroupSchema, winbackAnswerSchema, createOrderSchema, hostTokenSchema, id, mpConfirmSchema, pushSchema, ratingSchema, simulateSchema,
+  addToGroupSchema, createGroupSchema, groupMemberSchema, groupPickerSchema, groupSimulateSchema, joinGroupSchema, winbackAnswerSchema, createOrderSchema, id, mpConfirmSchema, pushSchema, ratingSchema, simulateSchema,
 } from './schemas.js'
 
 /**
@@ -85,33 +85,56 @@ publicRouter.post('/orders/:id/mercadopago/confirm', async (req, res) => {
 // ---------- Pedidos de grupo ----------
 
 publicRouter.post('/groups', orderLimiter, async (req, res) => {
-  res.status(201).json(await groups.createGroup(createGroupSchema.parse(req.body).hostName))
+  res.status(201).json(await groups.createGroup(createGroupSchema.parse(req.body), req.customer?.id ?? null))
 })
 
 publicRouter.get('/groups/:id', async (req, res) => {
   res.json(await groups.getGroup(id.parse(req.params.id)))
 })
 
+publicRouter.post('/groups/:id/join', groupJoinLimiter, async (req, res) => {
+  res.json(await groups.joinGroup(id.parse(req.params.id), joinGroupSchema.parse(req.body), req.customer?.id ?? null))
+})
+
 publicRouter.post('/groups/:id/items', async (req, res) => {
   const b = addToGroupSchema.parse(req.body)
-  await groups.addToGroup(id.parse(req.params.id), b.memberId, b.who, b.lines)
+  await groups.addToGroup(id.parse(req.params.id), b.memberId, b.key, b.lines)
   res.json({ ok: true })
 })
 
 publicRouter.delete('/groups/:id/items/:itemId', async (req, res) => {
-  const member = typeof req.query.member === 'string' ? req.query.member.slice(0, 64) : ''
-  const host = typeof req.query.host === 'string' ? req.query.host.slice(0, 64) : ''
-  await groups.removeFromGroup(id.parse(req.params.id), id.parse(req.params.itemId), member, host)
+  const b = groupMemberSchema.parse({ memberId: req.query.member, key: req.query.key })
+  await groups.removeFromGroup(id.parse(req.params.id), id.parse(req.params.itemId), b.memberId, b.key)
   res.json({ ok: true })
 })
 
-publicRouter.post('/groups/:id/send', async (req, res) => {
-  const b = hostTokenSchema.parse(req.body)
-  res.json(await groups.sendGroup(id.parse(req.params.id), b.hostToken, b.note, b.pickupAt ?? null))
+publicRouter.post('/groups/:id/picker', async (req, res) => {
+  const b = groupPickerSchema.parse(req.body)
+  await groups.setPicker(id.parse(req.params.id), b.memberId, b.key, b.pickerId, b.note, b.send)
+  res.json({ ok: true })
+})
+
+publicRouter.post('/groups/:id/pay', async (req, res) => {
+  const b = groupMemberSchema.parse(req.body)
+  res.json(await groups.startGroupPay(id.parse(req.params.id), b.memberId, b.key))
+})
+
+/** Solo en localhost sin token de Mercado Pago: el checkout de prueba aprueba o rechaza. */
+publicRouter.post('/groups/:id/pay/simulate', async (req, res) => {
+  const b = groupSimulateSchema.parse(req.body)
+  await groups.simulateGroupPay(id.parse(req.params.id), b.memberId, b.key, b.result)
+  res.json({ ok: true })
+})
+
+publicRouter.post('/groups/:id/push', async (req, res) => {
+  const b = groupMemberSchema.parse(req.body)
+  await groups.saveGroupPush(id.parse(req.params.id), b.memberId, b.key, pushSchema.parse(req.body).subscription)
+  res.json({ ok: true })
 })
 
 publicRouter.post('/groups/:id/cancel', async (req, res) => {
-  await groups.cancelGroup(id.parse(req.params.id), hostTokenSchema.parse(req.body).hostToken)
+  const b = groupMemberSchema.parse(req.body)
+  await groups.cancelGroup(id.parse(req.params.id), b.memberId, b.key)
   res.json({ ok: true })
 })
 

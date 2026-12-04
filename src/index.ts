@@ -8,6 +8,7 @@ import { createApp } from './app.js'
 import { seedIfEmpty } from './scripts/seedData.js'
 import { assignScheduledForToday, syncShifts } from './services/cooks.js'
 import { announceScheduledOnBoard } from './services/orders.js'
+import { closeDueGroups } from './services/groups.js'
 import { ensureFirstAdmin } from './services/firstAdmin.js'
 import { runMigrations } from './services/migrations.js'
 import { runWinback, watchPromos } from './services/customers.js'
@@ -40,6 +41,8 @@ async function main() {
   // Cada 30 segundos: los pedidos para más tarde que ya entran en el llamador (10 min antes).
   setInterval(() => {
     announceScheduledOnBoard().catch((e) => logger.error({ err: e }, 'No se pudo actualizar el llamador'))
+    // Los pedidos de grupo se cierran solos antes de la hora de retiro.
+    closeDueGroups().catch((e) => logger.error({ err: e }, 'No se pudieron cerrar los pedidos de grupo'))
   }, 30_000).unref()
 
   // Cada hora: "¿por qué dejaste de venir?" a quien compraba seguido y dejó de venir.
