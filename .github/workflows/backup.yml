@@ -1,0 +1,47 @@
+name: Copia de la base
+
+# Todos los días a las 03:17 de Buenos Aires (06:17 UTC), con el local cerrado.
+# También se puede correr a mano desde la pestaña Actions ("Run workflow").
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: Copia cifrada
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Hacer la copia
+        id: copia
+        env:
+          # Secretos del repo (Settings → Secrets and variables → Actions).
+          # Conviene un usuario de Atlas de solo lectura para esto.
+          MONGODB_URI: ${{ secrets.BACKUP_MONGODB_URI }}
+          MONGODB_DB: ${{ vars.MONGODB_DB || 'laesquina' }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          fecha=$(TZ=America/Argentina/Buenos_Aires date +%F)
+          echo "fecha=$fecha" >> "$GITHUB_OUTPUT"
+          npm run backup -- "backup/laesquina-$fecha.lebk"
+      # El repo es público: la copia queda cifrada y solo se abre con BACKUP_PASSPHRASE.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: laesquina-${{ steps.copia.outputs.fecha }}
+          path: backup/*.lebk
+          retention-days: 30
+          if-no-files-found: error
