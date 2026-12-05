@@ -118,6 +118,7 @@ export const catalogSchemas = {
   groups: z.object({
     name: name('el nombre'), position,
     minSelect: z.number().int().min(0).max(20), maxSelect: z.number().int().min(0).max(20),
+    included: z.number().int().min(0).max(20).default(0), extraPrice: price.default(0),
   }),
   options: z.object({ name: name('el nombre'), position, groupId: id, price, available: z.boolean().default(true) }),
   presets: z.object({

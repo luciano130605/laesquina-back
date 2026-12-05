@@ -13,6 +13,7 @@ import { authRouter } from './routes/auth.js'
 import { clienteRouter } from './routes/cliente.js'
 import { publicRouter } from './routes/public.js'
 import { webhooksRouter } from './routes/webhooks.js'
+import { compressJson } from './middleware/compress.js'
 
 export function createApp() {
   const app = express()
@@ -23,6 +24,7 @@ export function createApp() {
 
   app.use(securityHeaders)
   app.use(corsMiddleware)
+  app.use(compressJson)
   if (process.env.NODE_ENV !== 'test') app.use(pinoHttp({ logger, autoLogging: { ignore: (req) => req.url === '/health' } }))
 
   // Salud (para Railway): no pasa por límites ni sesión.

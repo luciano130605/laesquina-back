@@ -1,4 +1,6 @@
 import { Router } from 'express'
+import { linkPaidGroupMember } from '../services/groups.js'
+import { orderHistory } from '../services/history.js'
 import { HttpError } from '../lib/errors.js'
 import { codeLimiter, loginLimiter } from '../middleware/security.js'
 import { requireCustomer } from '../middleware/auth.js'
@@ -6,7 +8,7 @@ import {
   CUSTOMER_COOKIE, customerById, customerCookieOptions, customerMe, deleteCustomer, destroyCustomerSession, linkOrder,
   removeCustomerPush, requestCode, saveCustomerPush, updateCustomer, verifyCode,
 } from '../services/customers.js'
-import { codeRequestSchema, codeVerifySchema, customerPatchSchema, id, pushSchema } from './schemas.js'
+import { codeRequestSchema, codeVerifySchema, customerPatchSchema, groupMemberSchema, id, pushSchema } from './schemas.js'
 
 /**
  * Cuenta del cliente: entrar con un código al mail, sellos, premio, promos y avisos.
@@ -41,6 +43,17 @@ clienteRouter.patch('/me', requireCustomer, async (req, res) => {
 clienteRouter.post('/orders/:id/link', requireCustomer, async (req, res) => {
   await linkOrder(req.customer!.id, id.parse(req.params.id))
   res.json({ ok: true })
+})
+
+clienteRouter.post('/groups/:id/link', requireCustomer, async (req, res) => {
+  const { memberId, key } = groupMemberSchema.parse(req.body)
+  await linkPaidGroupMember(id.parse(req.params.id), memberId, key, req.customer!.id)
+  res.json({ ok: true })
+})
+
+/** "Mis pedidos" por mes (?month=2026-12). */
+clienteRouter.get('/orders', requireCustomer, async (req, res) => {
+  res.json(await orderHistory(req.customer!.id, typeof req.query.month === 'string' ? req.query.month : undefined))
 })
 
 clienteRouter.post('/push', requireCustomer, async (req, res) => {

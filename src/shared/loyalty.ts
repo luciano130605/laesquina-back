@@ -2,7 +2,7 @@
  * Cuenta del cliente: sellos, premio y descuentos de las promos.
  * IGUAL en el front y en el back (ver README → "Código compartido").
  */
-import type { CartLine, Catalog, OrderLine } from './types.js'
+import type { CartLine, Catalog, OrderLine, OrderStatus } from './types.js'
 import { comboSandwichPrice, sandwichPrice } from './pricing.js'
 
 /** Con 5 sellos, el 6° sánguche (un clásico) es gratis. */
@@ -33,6 +33,25 @@ export type CustomerMe = {
   /** Promos vigentes solo para clientes con cuenta. */
   offers: Offer[]
 }
+
+/** Un pedido en "Mis pedidos". En los de grupo, solo la parte de esta persona. */
+export type HistoryOrder = {
+  id: string
+  number: number
+  createdAt: string
+  status: OrderStatus
+  /** Lo que pagó (en un grupo, su parte). */
+  total: number
+  lines: OrderLine[]
+  /** Si fue de un grupo: de quién era el grupo. */
+  group: { id: string; hostName: string } | null
+  /** Ya lo calificó (los de grupo no se califican desde acá). */
+  rated: boolean
+  stamps: number
+}
+
+/** "Mis pedidos" de un mes, y los meses que tienen pedidos (para cambiar de mes). */
+export type OrderHistory = { month: string; months: string[]; orders: HistoryOrder[] }
 
 export type Offer = { id: string; title: string; body: string; percent: number; endsAt: string | null }
 

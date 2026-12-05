@@ -1,5 +1,5 @@
 import request from 'supertest'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { connectDb } from '../src/db/mongo.js'
 import { seedIfEmpty } from '../src/scripts/seedData.js'
@@ -90,5 +90,35 @@ describe('pedidos para retirar más tarde', () => {
     const r = await post('/public/orders', { customerName: 'Caro', note: '', lines: [line()], pickupAt: a.slots[0].at })
     await post(`/public/orders/${r.body.id}/mercadopago/simulate`, { result: 'rejected' })
     expect((await get(`/public/orders/${r.body.id}`)).body.status).toBe('pending')
+  })
+
+  it('antes de pagar se cancela hasta la anticipación; después, no', async () => {
+    const a: SlotsAnswer = (await get('/public/slots')).body
+    const at = a.slots[a.slots.length - 1].at
+    const lead = (await get('/public/catalog')).body.shop.scheduling.leadMinutes as number
+    const uno = (await post('/public/orders', { customerName: 'Dani', note: '', lines: [line()], pickupAt: at })).body.id
+    expect((await post(`/public/orders/${uno}/cancel`)).status).toBe(200)
+
+    const dos = (await post('/public/orders', { customerName: 'Dani', note: '', lines: [line()], pickupAt: at })).body.id
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse(at) - (lead - 5) * 60_000 })
+    try {
+      const r = await post(`/public/orders/${dos}/cancel`)
+      expect(r.status).toBe(409)
+      expect(r.body.error).toMatch(/Ya no se puede cancelar/)
+      // La caja tampoco.
+      const c = await request(app).post(`/admin/orders/${dos}/status`).set('origin', ORIGIN).set('Cookie', cookie).send({ status: 'cancelled' })
+      expect(c.status).toBe(409)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('un pedido pago no se cancela', async () => {
+    const a: SlotsAnswer = (await get('/public/slots')).body
+    const id = (await post('/public/orders', { customerName: 'Eli', note: '', lines: [line()], pickupAt: a.slots[a.slots.length - 1].at })).body.id
+    await post(`/public/orders/${id}/mercadopago/simulate`, { result: 'approved' })
+    const r = await post(`/public/orders/${id}/cancel`)
+    expect(r.status).toBe(409)
+    expect(r.body.error).toMatch(/pago no se puede cancelar/)
   })
 })

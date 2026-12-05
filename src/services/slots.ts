@@ -1,6 +1,6 @@
 import { col, COLLECTIONS, fromDocs } from '../db/mongo.js'
 import { badRequest, conflict } from '../lib/errors.js'
-import { scheduleOf } from '../shared/hours.js'
+import { hoursOn, scheduleOf } from '../shared/hours.js'
 import { sandwichCount } from '../shared/pricing.js'
 import { DEFAULT_SCHEDULING, EXPIRE_MINUTES, type Order, type Scheduling, type Shop, type SlotsAnswer } from '../shared/types.js'
 
@@ -31,7 +31,7 @@ export function candidateSlots(shop: Shop, now = Date.now()): number[] {
   for (let d = 0; d <= sch.daysAhead; d++) {
     // Medianoche de ese día en Argentina, en UTC.
     const midnight = Date.parse(`${dayOf(now + d * 86400_000)}T03:00:00.000Z`)
-    const h = week.days[new Date(midnight - AR).getUTCDay()]
+    const h = hoursOn(week, dayOf(midnight))
     if (!h) continue
     const open = toMin(h.open)
     let close = toMin(h.close)
@@ -75,6 +75,9 @@ export async function availableSlots(shop: Shop, wanted?: string, now = Date.now
   const sch = schedulingOf(shop)
   const list = candidateSlots(shop, now)
   if (!list.length) return { days: [], day: null, slots: [] }
+  // El primer horario sale cuando falta menos que la anticipación; como mucho, a los 15 minutos
+  // (por si se libera el cupo de un pedido que no se pagó).
+  const refreshAt = new Date(Math.min(list[0] - sch.leadMinutes * 60_000 + 1000, now + 15 * 60_000)).toISOString()
   const used = sch.maxPerSlot ? await taken() : new Map<string, number>()
   const all = list
     .map((at) => {
@@ -85,7 +88,7 @@ export async function availableSlots(shop: Shop, wanted?: string, now = Date.now
     .filter((s) => s.left === null || s.left > 0)
   const days = [...new Set(all.map((s) => s.day))].map((day) => ({ day, label: dayLabel(day, now) }))
   const day = wanted && days.some((d) => d.day === wanted) ? wanted : days[0]?.day ?? null
-  return { days, day, slots: all.filter((s) => s.day === day) }
+  return { days, day, slots: all.filter((s) => s.day === day), refreshAt }
 }
 
 /** Valida el horario elegido al crear el pedido (que exista y tenga cupo para estos sánguches). */

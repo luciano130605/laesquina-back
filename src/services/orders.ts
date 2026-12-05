@@ -8,7 +8,7 @@ import { logger } from '../lib/logger.js'
 import { broadcast, notifyCustomer } from '../realtime/hub.js'
 import { isShopOpen } from '../shared/hours.js'
 import { boardPromos, freezeLines, sandwichCount } from '../shared/pricing.js'
-import { ALLOWED_FROM, BOARD_LEAD_MINUTES, inKitchen, isForLater, statusConflict } from '../shared/types.js'
+import { ALLOWED_FROM, BOARD_LEAD_MINUTES, cancelDeadline, cancelOpen, inKitchen, isForLater, statusConflict } from '../shared/types.js'
 import type { Board, CartLine, KitchenInfo, Order, OrderLine, OrderStatus, PaidVia, PayMethod, PublicOrder, PushSubscriptionJSON, RatingInput, Shop } from '../shared/types.js'
 import { getCatalog } from './catalog.js'
 import { autoAssign } from './cooks.js'
@@ -154,15 +154,24 @@ export async function moveOrder(order: OrderDoc, status: OrderStatus, extra: Rec
   if (status === 'ready') void pushReady(order)
 }
 
+/** Antes de pagar se puede cancelar hasta la anticipación para pedidos con horario (30 o 60 min antes). */
+async function assertCanCancel(o: Order) {
+  if (o.status !== 'pending') return
+  const lead = schedulingOf(await getShop()).leadMinutes
+  if (!cancelOpen(o.pickupAt, lead)) throw conflict(`Ya no se puede cancelar: falta menos de ${lead === 60 ? '1 hora' : `${lead} minutos`} para la entrega.`)
+}
+
 export async function staffSetStatus(id: string, status: OrderStatus, method?: PayMethod) {
   const o = await orderById(id)
+  if (status === 'cancelled') await assertCanCancel(o)
   await moveOrder(o, status, status === 'paid' && o.status === 'pending' ? { paidVia: 'caja' satisfies PaidVia, payMethod: method ?? null } : {})
 }
 
 export async function cancelByCustomer(id: string) {
   const o = await orderById(id)
   if (o.status === 'cancelled') return
-  if (o.status !== 'pending') throw conflict('Ya está pagado: si querés cancelarlo, hablá con la caja.')
+  if (o.status !== 'pending') throw conflict('Ya está pagado: un pedido pago no se puede cancelar.')
+  await assertCanCancel(o)
   await moveOrder(o, 'cancelled')
 }
 
@@ -266,11 +275,20 @@ export async function publicOrder(id: string): Promise<PublicOrder | null> {
   const o = fromDoc<OrderDoc>(doc)!
   const { pushSubs, mp: _mp, cookId: _c, transfers: _t, customerId, ...rest } = o
   const s = await getShop()
+  let lines = o.lines
+  if (o.groupId) {
+    const group = await col(COLLECTIONS.groupOrders).findOne({ _id: o.groupId })
+    const members = (group?.members ?? []) as { name: string; paid: { lines: OrderLine[] } | null }[]
+    const named = members.flatMap((m) => (m.paid?.lines ?? []).map((line) => ({ ...line, who: m.name })))
+    if (named.length === o.lines.length) lines = named
+  }
   return {
     ...rest,
+    lines,
     pushCount: pushSubs?.length ?? 0,
-    linked: !!customerId,
-    stamps: stampsOf(o.lines),
+    linked: !o.groupId && !!customerId,
+    stamps: o.groupId ? 0 : stampsOf(o.lines),
+    cancelUntil: o.status === 'pending' && o.pickupAt ? new Date(cancelDeadline(o.pickupAt, schedulingOf(s).leadMinutes)!).toISOString() : null,
     shop: {
       name: s.name, accent: s.accent, logoUrl: s.logoUrl ?? null, instagram: s.instagram ?? '', googleReviewUrl: s.googleReviewUrl ?? '',
       clientSound: s.clientSound !== false, clientVibrate: s.clientVibrate !== false, mercadoPago: mpAvailable(), mercadoPagoTest: mpMode() === 'simulado', address: s.address,

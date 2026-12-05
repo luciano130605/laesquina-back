@@ -1,11 +1,12 @@
 import request from 'supertest'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createApp } from '../src/app.js'
 import { col, COLLECTIONS, connectDb } from '../src/db/mongo.js'
 import { seedIfEmpty } from '../src/scripts/seedData.js'
 import { closeDueGroups } from '../src/services/groups.js'
 import { updateShop } from '../src/services/shop.js'
 import type { Catalog, GroupOrder, Order, PublicOrder, SlotsAnswer } from '../src/shared/types.js'
+import type { OrderHistory } from '../src/shared/loyalty.js'
 
 const ORIGIN = 'http://localhost:5173'
 let app: ReturnType<typeof createApp>
@@ -126,7 +127,8 @@ describe('pedidos de grupo', () => {
     expect(o.status).toBe('paid')
     expect(o.customerName).toBe('Martín')
     expect(o.lines).toHaveLength(4)
-    expect(o.lines.every((l) => !l.who)).toBe(true)
+    expect(o.lines.map((l) => l.who)).toEqual(['Jorge', 'Martín', 'Martín', 'Valen'])
+    expect(o.stamps).toBe(0)
     expect(o.total).toBe(after.members.filter((m) => m.paid).reduce((s, m) => s + m.total, 0))
     expect(after.order?.number).toBe(o.number)
     // Para la caja y la cocina, un solo pedido sin nombres de cada uno.
@@ -156,6 +158,69 @@ describe('pedidos de grupo', () => {
     expect(o.status).toBe('paid')
   })
 
+  it('cada integrante suma solo lo suyo, también si crea su cuenta después', async () => {
+    const luciano = await login('luciano-sellos@mail.com')
+    const g = await create('host', 'Luciano', luciano)
+    const valen = await join(g.id, 'Valen')
+    await add(g.id, g, [clasico(), clasico()])
+    await add(g.id, valen)
+    await pay(g.id, g)
+    const sent = await group(g.id)
+    expect(sent.members.find((m) => m.id === valen.memberId)?.stamps).toBe(1)
+    expect((await req(luciano).get('/cliente/me')).body.stamps).toBe(2)
+
+    const valenAccount = await login('valen-sellos-nueva@mail.com')
+    expect((await req(valenAccount).post(`/cliente/orders/${sent.orderId}/link`)).status).toBe(400)
+    expect((await req(valenAccount).post(`/cliente/groups/${g.id}/link`, { ...valen, key: 'x'.repeat(24) })).status).toBe(403)
+    expect((await req(valenAccount).post(`/cliente/groups/${g.id}/link`, valen)).status).toBe(200)
+    expect((await req(valenAccount).post(`/cliente/groups/${g.id}/link`, valen)).status).toBe(200)
+    expect((await req(valenAccount).get('/cliente/me')).body.stamps).toBe(1)
+    expect((await req(luciano).get('/cliente/me')).body.stamps).toBe(2)
+    const another = await login('otra-sellos@mail.com')
+    expect((await req(another).post(`/cliente/groups/${g.id}/link`, valen)).status).toBe(400)
+  })
+
+  it('Valen organiza, paga todo y retira: Luciano (2 sánguches) suma 2 sellos y Valen (1) suma 1', async () => {
+    const valenCookie = await login('valen-paga-todo@mail.com')
+    const lucianoCookie = await login('luciano-pide-dos@mail.com')
+    const g = await create('host', 'Valen', valenCookie)
+    const luciano = await join(g.id, 'Luciano', lucianoCookie)
+    await add(g.id, luciano, [clasico(), clasico()])
+    await add(g.id, g)
+    // Retira Valen (la que organiza) y paga todo ella.
+    await pay(g.id, g)
+    const v = await group(g.id)
+    expect(v.status).toBe('sent')
+    const o: PublicOrder = (await req().get(`/public/orders/${v.orderId}`)).body
+    expect(o.customerName).toBe('Valen')
+    expect(o.stamps).toBe(0)
+    expect((await req(lucianoCookie).get('/cliente/me')).body.stamps).toBe(2)
+    expect((await req(valenCookie).get('/cliente/me')).body.stamps).toBe(1)
+  })
+
+  it('"Mis pedidos": de un pedido de grupo solo aparece la parte de cada uno', async () => {
+    const vale = await login('vale-historial@mail.com')
+    const lu = await login('lu-historial@mail.com')
+    const g = await create('host', 'Vale', vale)
+    const luciano = await join(g.id, 'Luciano', lu)
+    await add(g.id, luciano, [clasico(), clasico()])
+    await add(g.id, g)
+    await pay(g.id, g)
+    const v = await group(g.id)
+    const h = (await req(lu).get('/cliente/orders')).body as OrderHistory
+    const mine = h.orders.find((o) => o.id === v.orderId)!
+    expect(mine.group).toEqual({ id: g.id, hostName: 'Vale' })
+    expect(mine.lines).toHaveLength(2)
+    expect(mine.stamps).toBe(2)
+    expect(mine.total).toBe(v.members.find((m) => m.id === luciano.memberId)!.total)
+    expect(h.months).toContain(h.month)
+    const hv = (await req(vale).get('/cliente/orders')).body as OrderHistory
+    expect(hv.orders.find((o) => o.id === v.orderId)!.lines).toHaveLength(1)
+    // Otro mes sin pedidos: vacío.
+    expect(((await req(lu).get('/cliente/orders?month=2020-01')).body as OrderHistory).orders).toEqual([])
+    expect((await request(app).get('/cliente/orders').set('origin', ORIGIN)).status).toBe(401)
+  })
+
   it('si nadie paga, se cierra sin pedido', async () => {
     const g = await create('each')
     await add(g.id, g)
@@ -172,14 +237,37 @@ describe('pedidos de grupo', () => {
     expect((await req().post(`/public/groups/${g.id}/join`, { name: 'Una más' })).status).toBe(409)
   })
 
-  it('el que organiza lo cancela (solo él) y se devuelve lo pagado', async () => {
+  it('el que organiza lo cancela (solo él) mientras nadie pagó', async () => {
     const g = await create('each')
     const m = await join(g.id, 'Martín')
     await add(g.id, m)
-    await pay(g.id, m)
     expect((await req().post(`/public/groups/${g.id}/cancel`, m)).status).toBe(403)
     expect((await req().post(`/public/groups/${g.id}/cancel`, g)).status).toBe(200)
     expect((await group(g.id)).status).toBe('cancelled')
     expect((await add(g.id, g)).status).toBe(409)
+  })
+
+  it('si alguien ya pagó, el pedido de grupo no se cancela', async () => {
+    const g = await create('each')
+    const m = await join(g.id, 'Martín')
+    await add(g.id, m)
+    await pay(g.id, m)
+    const r = await req().post(`/public/groups/${g.id}/cancel`, g)
+    expect(r.status).toBe(409)
+    expect(r.body.error).toMatch(/pagó/)
+    expect((await group(g.id)).status).toBe('open')
+  })
+
+  it('no se cancela si falta menos que la anticipación (30 min) para retirarlo', async () => {
+    const g = await create('each')
+    const v = await group(g.id)
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse(v.pickupAt) - 25 * 60_000 })
+    try {
+      const r = await req().post(`/public/groups/${g.id}/cancel`, g)
+      expect(r.status).toBe(409)
+      expect(r.body.error).toMatch(/30 minutos/)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

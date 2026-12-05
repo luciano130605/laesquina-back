@@ -4,11 +4,11 @@ import { col, COLLECTIONS, type Doc } from '../db/mongo.js'
 import { nowIso } from '../lib/dates.js'
 import { badRequest, conflict, HttpError, notFound } from '../lib/errors.js'
 import { logger } from '../lib/logger.js'
-import { broadcast } from '../realtime/hub.js'
+import { broadcast, notifyCustomer } from '../realtime/hub.js'
 import { discountsFor, stampsOf, type Discount, type Promo } from '../shared/loyalty.js'
 import { freezeLines } from '../shared/pricing.js'
 import {
-  GROUP_CLOSE_MINUTES, GROUP_MAX_ITEMS, GROUP_MAX_MEMBERS,
+  GROUP_CLOSE_MINUTES, GROUP_MAX_ITEMS, GROUP_MAX_MEMBERS, cancelOpen,
   type CartLine, type Catalog, type GroupItem, type GroupMember, type GroupOrder, type GroupPayMode, type OrderLine, type OrderStatus,
   type PushSubscriptionJSON,
 } from '../shared/types.js'
@@ -17,7 +17,7 @@ import { bestPromo, canUseReward, creditGroupStamps } from './customers.js'
 import { placeGroupOrder } from './orders.js'
 import { sendPush } from './push.js'
 import { getShop } from './shop.js'
-import { checkSlot, dayOf } from './slots.js'
+import { checkSlot, dayOf, schedulingOf } from './slots.js'
 
 /**
  * Pedidos de grupo.
@@ -40,6 +40,7 @@ type MemberDoc = {
   key: string
   name: string
   customerId: string | null
+  linkedAfterPayment?: boolean
   joinedAt: string
   paid: Paid | null
   pushSubs: PushSubscriptionJSON[]
@@ -130,7 +131,7 @@ function priceOf(catalog: Catalog, promo: Promo | null, m: MemberDoc, items: Gro
   const reward = linked && lines.some((l) => l.type !== 'product' && l.reward)
   const discounts = discountsFor(catalog, lines, frozen.total, { reward, percent: linked ? promo?.percent ?? 0 : 0, promoTitle: promo?.title })
   const off = discounts.reduce((s, d) => s + d.amount, 0)
-  return { lines: frozen.lines, subtotal: frozen.total, discounts, total: Math.max(0, frozen.total - off), stamps: linked ? stampsOf(frozen.lines) : 0, reward }
+  return { lines: frozen.lines, subtotal: frozen.total, discounts, total: Math.max(0, frozen.total - off), stamps: stampsOf(frozen.lines), reward }
 }
 
 function publicGroup(g: GroupDoc, catalog: Catalog, promo: Promo | null, order: { number: number; status: OrderStatus } | null): GroupOrder {
@@ -141,7 +142,7 @@ function publicGroup(g: GroupDoc, catalog: Catalog, promo: Promo | null, order: 
     }
     return {
       id: m.id, name: m.name, host: m.id === g.hostId, linked: !!m.customerId, paid: !!m.paid,
-      subtotal: p.subtotal, discounts: p.discounts, total: p.total, stamps: p.stamps,
+      subtotal: p.subtotal, discounts: p.discounts, total: p.total, stamps: m.paid ? stampsOf(m.paid.lines) : p.stamps,
     }
   })
   return {
@@ -216,6 +217,21 @@ export async function joinGroup(id: string, input: { name: string; memberId?: st
     return { members: [...g.members, m] }
   })
   return out
+}
+
+/** Vincula solo la parte de una persona que pagó sin cuenta. */
+export async function linkPaidGroupMember(id: string, memberId: string, key: string, customerId: string) {
+  await mutate(id, (g) => {
+    const m = memberOf(g, memberId, key)
+    if (g.status !== 'sent' || !m.paid) throw conflict('Todavía no se puede sumar esta parte a tu cuenta.')
+    if (Date.now() - Date.parse(m.paid.at) > 7 * 86400_000) throw badRequest('Este pedido es muy viejo para sumar sellos.')
+    if (m.customerId && m.customerId !== customerId) throw badRequest('Esta parte ya está en otra cuenta.')
+    if (g.members.some((x) => x.id !== m.id && x.customerId === customerId)) throw badRequest('Esta cuenta ya está vinculada a otra persona del grupo.')
+    if (m.customerId) return {}
+    return { members: g.members.map((x) => x.id === m.id ? { ...x, customerId, linkedAfterPayment: true } : x) }
+  })
+  notifyCustomer(customerId)
+  broadcast('customers', { staffOnly: true })
 }
 
 /** ¿Puede tocar lo suyo? Si ya pagó, no (en "Pago yo todo", hasta que el que organiza paga). */
@@ -375,19 +391,23 @@ export async function closeGroup(id: string) {
   broadcast('grupo')
 }
 
-/** El que organiza lo cancela (hasta que cierra): a los que pagaron se les devuelve y a todos les llega el aviso. */
+/**
+ * El que organiza lo cancela: solo mientras nadie pagó y hasta la anticipación para pedidos
+ * con horario (30 o 60 min antes de retirar). A todos les llega el aviso.
+ */
 export async function cancelGroup(id: string, memberId: string, key: string) {
+  const lead = schedulingOf(await getShop()).leadMinutes
   const g = await mutate(id, (g) => {
     assertHost(g, memberId, key)
     assertOpen(g)
-    const at = nowIso()
-    // Pago de prueba: la devolución también es de prueba (con Mercado Pago real, acá iría el reembolso).
-    return { status: 'cancelled', members: g.members.map((m) => (m.paid ? { ...m, paid: { ...m.paid, refundedAt: at } } : m)) }
+    if (g.members.some((m) => m.paid)) throw conflict('Ya pagó alguien: el pedido de grupo no se puede cancelar.')
+    if (!cancelOpen(g.pickupAt, lead)) throw conflict(`Ya no se puede cancelar: falta menos de ${lead === 60 ? '1 hora' : `${lead} minutos`} para retirarlo.`)
+    return { status: 'cancelled' }
   })
   const host = hostOf(g)
   await Promise.all(g.members.filter((m) => m.id !== host.id && m.pushSubs.length).map((m) => sendPush(m.pushSubs, {
     title: 'Se canceló el pedido de grupo',
-    body: m.paid ? `${host.name} lo canceló. Te devolvemos lo que pagaste.` : `${host.name} lo canceló.`,
+    body: `${host.name} lo canceló.`,
     url: `/grupo/${id}`,
     tag: `grupo-${id}`,
   }).catch(() => [])))

@@ -5,7 +5,7 @@ import { DEFAULT_SCHEDULE } from '../shared/hours.js'
 import { DEFAULT_SCHEDULING, type Shop, DEFAULT_PIN_LOCK } from '../shared/types.js'
 
 /** Los datos del local viven en un único documento: settings/_id = "shop". */
-const SHOP_ID = 'shop'
+export const SHOP_ID = 'shop'
 
 export const DEFAULT_SHOP: Shop = {
   name: 'La Esquina',

@@ -3,7 +3,7 @@
  * La carpeta `src/shared` es IGUAL en los dos repos: si cambiás algo acá,
  * copialo al otro (ver README → "Código compartido").
  */
-import { openBySchedule, type DayHours, type Schedule } from './hours.js'
+import { openBySchedule, type DayHours, type HolidayDate, type Schedule } from './hours.js'
 import type { TvSettings } from './tv.js'
 import type { Promo } from './pricing.js'
 
@@ -57,7 +57,16 @@ export const PIN_MINUTES = [15, 30, 60, 120, 240, 480] as const
 export type Slot = { at: string; day: string; time: string; left: number | null }
 /** Un día con horarios disponibles: "2026-12-04" → "Jueves 4/12". */
 export type SlotDay = { day: string; label: string }
-export type SlotsAnswer = { days: SlotDay[]; day: string | null; slots: Slot[] }
+export type SlotsAnswer = {
+  days: SlotDay[]
+  day: string | null
+  slots: Slot[]
+  /**
+   * Hasta cuándo sirve esta lista: el primer horario deja de estar disponible (o se libera
+   * el cupo de un pedido sin pagar). La app la vuelve a pedir justo ahí, sin consultar cada tanto.
+   */
+  refreshAt?: string
+}
 
 export type Shop = {
   name: string
@@ -71,6 +80,8 @@ export type Shop = {
   minutesPerSandwich: number
   /** Horario semanal. Con `auto`, abre y cierra solo (y `isOpen` no se usa). */
   schedule?: Schedule
+  /** Feriados y no laborables de este año y el que viene (los actualiza el servidor solo). */
+  holidays?: HolidayDate[]
   logoUrl?: string | null
   /** Usuario de Instagram, sin @. */
   instagram?: string
@@ -109,6 +120,10 @@ export type Group = {
   minSelect: number
   /** 0 = sin límite */
   maxSelect: number
+  /** Cuántos van sin cargo extra (0 = todos). Pasado eso, cada uno suma `extraPrice`. */
+  included?: number
+  /** Lo que suma cada uno pasado `included` (ej. 2 toppings sin cargo, después $1.000 c/u). */
+  extraPrice?: number
   position: number
 }
 
@@ -331,6 +346,8 @@ export type PublicOrder = Omit<Order, 'cookId' | 'transfers' | 'customerId'> & {
   linked?: boolean
   /** Sellos que suma este pedido. */
   stamps?: number
+  /** Si tiene horario y no está pago: hasta cuándo se puede cancelar. */
+  cancelUntil?: string | null
   shop: Pick<Shop, 'name' | 'accent' | 'logoUrl' | 'instagram' | 'googleReviewUrl' | 'clientSound' | 'clientVibrate' | 'mercadoPago' | 'mercadoPagoTest' | 'address'>
   kitchen?: KitchenInfo
   /** Cuántos dispositivos pidieron la notificación de "listo". */
@@ -437,6 +454,20 @@ export const inKitchen = (o: Pick<Order, 'status'>) => o.status === 'paid'
 export const BOARD_LEAD_MINUTES = 10
 
 /** Para más tarde y todavía no es hora de empezarlo (no cuenta para el llamador ni para el tiempo estimado). */
+/**
+ * Hasta cuándo se puede cancelar un pedido sin pagar: la anticipación para pedidos con
+ * horario (30 o 60 min) antes de la entrega. Sin horario: mientras no esté pago.
+ * Una vez pago, no se cancela (eso lo decide ALLOWED_FROM).
+ */
+export const cancelDeadline = (pickupAt: string | null | undefined, leadMinutes: number): number | null =>
+  pickupAt ? Date.parse(pickupAt) - leadMinutes * 60_000 : null
+
+/** ¿Todavía se puede cancelar (por horario)? */
+export const cancelOpen = (pickupAt: string | null | undefined, leadMinutes: number, now = Date.now()) => {
+  const d = cancelDeadline(pickupAt, leadMinutes)
+  return d === null || now < d
+}
+
 export const isForLater = (o: Pick<Order, 'pickupAt'>, prepMinutes = 20, now = Date.now()) =>
   !!o.pickupAt && Date.parse(o.pickupAt) - prepMinutes * 60_000 > now
 

@@ -23,12 +23,26 @@ describe('corrección de precios y aceitunas (una sola vez)', () => {
     expect((await col(COLLECTIONS.settings).findOne({ _id: 'shop' }))?.basePrice).toBe(6500)
     expect((await col(COLLECTIONS.options).findOne({ name: 'Matambre' }))?.price).toBe(0)
     expect((await col(COLLECTIONS.options).findOne({ name: 'Jamón crudo' }))?.price).toBe(1500)
-    expect(await col(COLLECTIONS.options).findOne({ name: 'Aceitunas' })).toBeNull()
+    // Las aceitunas viejas salieron del sánguche de la casa (y después vuelven como topping nuevo).
+    expect(await col(COLLECTIONS.options).findOne({ _id: aceitunas })).toBeNull()
     expect((await col(COLLECTIONS.presets).findOne({ name: 'Con aceitunas' }))?.optionIds).toEqual([crudo])
 
     // Si el dueño después cambia un precio, no se vuelve a pisar.
     await col(COLLECTIONS.options).updateOne({ name: 'Matambre' }, { $set: { price: 6500 } })
     await runMigrations()
     expect((await col(COLLECTIONS.options).findOne({ name: 'Matambre' }))?.price).toBe(6500)
+  })
+})
+
+describe('aderezos y extras (una sola vez)', () => {
+  it('suma los aderezos, los toppings nuevos y los extras ($1.500 fiambre, $1.000 topping); saca el huevo', async () => {
+    await connectDb()
+    await runMigrations()
+    const g = (name: string) => col(COLLECTIONS.groups).findOne({ name })
+    const names = async (name: string) => (await col(COLLECTIONS.options).find({ groupId: (await g(name))!._id }).toArray()).map((o) => o.name).sort()
+    expect(await g('Fiambre')).toMatchObject({ included: 1, extraPrice: 1500, maxSelect: 0 })
+    expect(await g('Toppings')).toMatchObject({ included: 2, extraPrice: 1000, maxSelect: 0 })
+    expect(await names('Aderezos')).toEqual(['Ketchup', 'Manteca', 'Mayonesa', 'Mostaza', 'Queso crema'])
+    expect(await names('Toppings')).toEqual(['Aceitunas', 'Lechuga', 'Palta', 'Pickles', 'Queso en hebras', 'Rúcula', 'Tomate'])
   })
 })

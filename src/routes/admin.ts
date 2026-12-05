@@ -11,6 +11,7 @@ import * as orders from '../services/orders.js'
 import { setPins } from '../services/pins.js'
 import { resetForDelivery } from '../services/reset.js'
 import { getShop, updateShop } from '../services/shop.js'
+import { holidays } from '../services/holidays.js'
 import { statsBetween } from '../services/stats.js'
 import * as customers from '../services/customers.js'
 import { DEFAULT_SCHEDULING } from '../shared/types.js'
@@ -24,6 +25,13 @@ export const adminRouter = Router()
 adminRouter.use(requireAdmin)
 
 // ---------- Local ----------
+
+/** Feriados de un año (de ArgentinaDatos), para marcarlos en el horario. */
+adminRouter.get('/holidays', async (req, res) => {
+  const year = Number(req.query.year)
+  if (!Number.isInteger(year) || year < 2020 || year > 2100) throw badRequest('Año inválido')
+  res.json(await holidays(year))
+})
 
 /**
  * Vaciar para entregar: borra pedidos, opiniones y todas las cuentas (también la tuya) y deja

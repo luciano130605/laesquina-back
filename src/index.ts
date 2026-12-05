@@ -9,6 +9,7 @@ import { seedIfEmpty } from './scripts/seedData.js'
 import { assignScheduledForToday, syncShifts } from './services/cooks.js'
 import { announceScheduledOnBoard } from './services/orders.js'
 import { closeDueGroups } from './services/groups.js'
+import { syncHolidays } from './services/holidays.js'
 import { ensureFirstAdmin } from './services/firstAdmin.js'
 import { runMigrations } from './services/migrations.js'
 import { runWinback, watchPromos } from './services/customers.js'
@@ -57,6 +58,12 @@ async function main() {
   watchPromos().catch(() => {})
 
   syncShifts().catch(() => {})
+
+  // Feriados de ArgentinaDatos: al arrancar y dos veces por día (por si agregan uno nuevo).
+  syncHolidays().catch(() => {})
+  setInterval(() => {
+    syncHolidays().catch((e) => logger.error({ err: e }, 'No se pudieron actualizar los feriados'))
+  }, 12 * 60 * 60_000).unref()
 
   server.listen(env.PORT, () => {
     logger.info(

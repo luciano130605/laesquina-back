@@ -3,8 +3,16 @@ import { EXPIRE_MINUTES } from './types.js'
 
 export function sandwichPrice(catalog: Catalog, optionIds: string[]) {
   const byId = new Map(catalog.options.map((o) => [o.id, o]))
-  return optionIds.reduce((sum, id) => sum + (byId.get(id)?.price ?? 0), catalog.shop.basePrice)
+  const base = optionIds.reduce((sum, id) => sum + (byId.get(id)?.price ?? 0), catalog.shop.basePrice)
+  return base + catalog.groups.reduce((sum, g) => sum + extraCount(g, optionIds.filter((id) => byId.get(id)?.groupId === g.id).length) * (g.extraPrice ?? 0), 0)
 }
+
+/** Cuántos se cobran como extra en un paso: los que pasan de los que van sin cargo. */
+export function extraCount(g: Group, chosen: number) {
+  if (!g.extraPrice || !g.included) return 0
+  return Math.max(0, chosen - g.included)
+}
+
 
 export function lineTotal(catalog: Catalog, line: CartLine) {
   if (line.type === 'sandwich') return sandwichPrice(catalog, line.optionIds)
@@ -24,6 +32,12 @@ export function ruleLabel(g: Group) {
   if (g.minSelect > 0) return `Elegí al menos ${g.minSelect}`
   if (g.maxSelect > 0) return `Opcional · hasta ${g.maxSelect}`
   return 'Opcional'
+}
+
+/** "2 sin cargo · después $1.000 c/u", o null si el paso no cobra extras. */
+export function extraLabel(g: Group) {
+  if (!g.extraPrice || !g.included) return null
+  return `${g.included} sin cargo · después ${money(g.extraPrice)} c/u`
 }
 
 /** Devuelve el primer error del armado, o null si está todo bien. */
