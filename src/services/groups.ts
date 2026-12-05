@@ -67,7 +67,10 @@ const MAX_OPEN = 30
 const newKey = () => randomBytes(18).toString('base64url')
 
 async function findGroup(id: string) {
-  return (await col(COLLECTIONS.groupOrders).findOne({ _id: id })) as unknown as GroupDoc | null
+  const g = await col(COLLECTIONS.groupOrders).findOne({ _id: id })
+  // Los grupos de la primera versión (sin integrantes) ya no se pueden abrir.
+  if (!g || g.v1 || !Array.isArray(g.members)) return null
+  return g as unknown as GroupDoc
 }
 
 async function groupDoc(id: string) {

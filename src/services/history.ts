@@ -21,7 +21,7 @@ export async function orderHistory(customerId: string, month?: string): Promise<
     }))
 
   const groups = (await col(COLLECTIONS.groupOrders).find({ status: 'sent' }).toArray()) as unknown as GroupDoc[]
-  const mine = groups.flatMap((g) => g.members
+  const mine = groups.flatMap((g) => (g.members ?? [])
     .filter((m) => m.customerId === customerId && m.paid && !m.paid.refundedAt && g.orderId)
     .map((m) => ({ g, m })))
   const orders = new Map(
@@ -30,7 +30,7 @@ export async function orderHistory(customerId: string, month?: string): Promise<
   const parts = mine.flatMap<HistoryOrder>(({ g, m }) => {
     const o = orders.get(g.orderId!)
     if (!o) return []
-    const host = g.members.find((x) => x.id === g.hostId)
+    const host = (g.members ?? []).find((x) => x.id === g.hostId)
     return [{
       id: o.id, number: o.number, createdAt: o.createdAt, status: o.status as OrderStatus,
       total: m.paid!.total, lines: m.paid!.lines.map(({ who: _w, ...l }) => l as OrderLine),
