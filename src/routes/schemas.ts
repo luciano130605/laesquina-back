@@ -100,13 +100,17 @@ export const rangeQuery = z.object({
 
 // ---------- Grupos ----------
 
-export const createGroupSchema = z.object({ hostName: name('tu nombre', 40) })
-export const addToGroupSchema = z.object({ memberId: id, who: name('tu nombre', 40), lines: cartSchema(20) })
-export const hostTokenSchema = z.object({
-  hostToken: z.string().max(64).default(''),
-  note: text('La aclaración', 200),
-  pickupAt: z.string().datetime({ message: 'Horario inválido' }).nullable().optional(),
+const memberAuth = { memberId: id, key: z.string().min(10).max(64) }
+export const createGroupSchema = z.object({
+  hostName: name('tu nombre', 40),
+  pickupAt: z.string({ error: 'Elegí a qué hora lo retiran' }).datetime({ message: 'Horario inválido' }),
+  payMode: z.enum(['each', 'host']),
 })
+export const joinGroupSchema = z.object({ name: name('tu nombre', 40), memberId: id.optional(), key: z.string().max(64).optional() })
+export const addToGroupSchema = z.object({ ...memberAuth, lines: cartSchema(20) })
+export const groupMemberSchema = z.object(memberAuth)
+export const groupPickerSchema = z.object({ ...memberAuth, pickerId: id, note: text('La aclaración', 200), send: z.boolean().default(false) })
+export const groupSimulateSchema = z.object({ ...memberAuth, result: z.enum(['approved', 'rejected']) })
 
 // ---------- Catálogo ----------
 
@@ -114,6 +118,7 @@ export const catalogSchemas = {
   groups: z.object({
     name: name('el nombre'), position,
     minSelect: z.number().int().min(0).max(20), maxSelect: z.number().int().min(0).max(20),
+    included: z.number().int().min(0).max(20).default(0), extraPrice: price.default(0),
   }),
   options: z.object({ name: name('el nombre'), position, groupId: id, price, available: z.boolean().default(true) }),
   presets: z.object({

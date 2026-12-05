@@ -10,23 +10,31 @@ import type { Combo, Group, Option, Preset, Product } from '../shared/types.js'
  * desde el panel → Ingredientes y precios). Solo se carga si la base está vacía.
  * El sánguche sale $6.500 (precio base del local); los fiambres clásicos (hasta el matambre)
  * no suman nada y los premium (desde el jamón cocido natural) suman $1.500.
+ * Incluye 1 fiambre y 2 toppings: cada fiambre de más suma $1.500 y cada topping de más, $1.000.
+ * Los aderezos, sin cargo. Todo esto se edita desde el panel → Ingredientes y precios.
  */
 export function buildMenu(uid: () => string = randomUUID) {
   const CLASICO = 0
   const PREMIUM = 1500
-  const data: [string, number, number, [string, number][]][] = [
+  const EXTRA_FIAMBRE = 1500
+  const EXTRA_TOPPING = 1000
+  // [paso, mínimo, máximo (0 = sin límite), opciones, sin cargo, extra c/u]
+  const data: [string, number, number, [string, number][], number?, number?][] = [
     ['Pan', 1, 1, [['Baguetin rústico', 0], ['Baguetin con queso gratinado', 0], ['Ciabatta rústica', 0], ['Pebete', 0]]],
-    ['Fiambre', 1, 1, [
+    ['Fiambre', 1, 0, [
       ['Jamón cocido', CLASICO], ['Salame', CLASICO], ['Mortadela', CLASICO], ['Salchichón', CLASICO], ['Matambre', CLASICO],
       ['Jamón cocido natural', PREMIUM], ['Jamón crudo', PREMIUM], ['Lomo con hierbas', PREMIUM], ['Mortadela con pistacho', PREMIUM],
-    ]],
+    ], 1, EXTRA_FIAMBRE],
     ['Queso', 0, 1, [['Queso dambo', 0], ['Queso tybo', 0], ['Queso cheddar', 0]]],
-    ['Toppings', 0, 2, [['Lechuga', 0], ['Tomate', 0], ['Rúcula', 0], ['Huevo', 0]]],
+    ['Aderezos', 0, 0, [['Manteca', 0], ['Queso crema', 0], ['Mayonesa', 0], ['Mostaza', 0], ['Ketchup', 0]]],
+    ['Toppings', 0, 0, [
+      ['Lechuga', 0], ['Tomate', 0], ['Rúcula', 0], ['Palta', 0], ['Queso en hebras', 0], ['Aceitunas', 0], ['Pickles', 0],
+    ], 2, EXTRA_TOPPING],
   ]
   const groups: Group[] = []
   const options: Option[] = []
-  data.forEach(([name, min, max, opts], gi) => {
-    const g: Group = { id: uid(), name, minSelect: min, maxSelect: max, position: gi }
+  data.forEach(([name, min, max, opts, included, extraPrice], gi) => {
+    const g: Group = { id: uid(), name, minSelect: min, maxSelect: max, position: gi, ...(extraPrice ? { included, extraPrice } : {}) }
     groups.push(g)
     opts.forEach(([n, price], oi) => options.push({ id: uid(), groupId: g.id, name: n, price, available: true, position: oi }))
   })

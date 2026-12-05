@@ -146,7 +146,8 @@ export async function verifyCode(input: { email: string; code: string; name?: st
       c = fromDoc<CustomerDoc>(await col(COLLECTIONS.customers).findOne({ email: input.email }))!
     }
   }
-  if (order) await linkOrder(c.id, order.id)
+  // Un pedido de grupo no pasa entero a una cuenta: cada uno suma lo suyo desde el grupo.
+  if (order && !order.groupId) await linkOrder(c.id, order.id)
   await col(COLLECTIONS.customers).updateOne({ _id: c.id }, { $set: { lastLoginAt: nowIso() } })
   changed(c.id)
   return { token: await createCustomerSession(c.id), created, customerId: c.id }
@@ -156,6 +157,7 @@ export async function verifyCode(input: { email: string; code: string; name?: st
 export async function linkOrder(customerId: string, orderId: string) {
   const o = await col(COLLECTIONS.orders).findOne({ _id: orderId })
   if (!o) throw notFound('No existe el pedido')
+  if (o.groupId) throw badRequest('Los sellos de un pedido de grupo se suman desde la página del grupo.')
   if (o.customerId === customerId) return
   if (o.customerId) throw badRequest('Ese pedido ya está en otra cuenta.')
   if (Date.now() - Date.parse(o.createdAt) > 7 * 86400_000) throw badRequest('Ese pedido es muy viejo para sumar sellos.')
@@ -168,7 +170,7 @@ export async function linkOrder(customerId: string, orderId: string) {
 /** Pedidos cobrados de la cuenta. */
 async function paidOrders(customerId: string) {
   const docs = await col(COLLECTIONS.orders).find({ customerId }, { sort: { createdAt: -1 }, limit: 2000 }).toArray()
-  return fromDocs<Order>(docs).filter((o) => o.paidAt && o.status !== 'cancelled')
+  return fromDocs<Order>(docs).filter((o) => o.paidAt && o.status !== 'cancelled' && !o.groupId)
 }
 
 const movesOf = (orders: Order[], c: CustomerDoc): StampMove[] => [
@@ -176,15 +178,38 @@ const movesOf = (orders: Order[], c: CustomerDoc): StampMove[] => [
   ...(c.adjustments ?? []),
 ]
 
+async function lateGroupMoves(customerId: string): Promise<StampMove[]> {
+  const groups = await col(COLLECTIONS.groupOrders).find({ status: 'sent' }).toArray()
+  return groups.flatMap((g) => ((g.members ?? []) as { customerId: string | null; linkedAfterPayment?: boolean; paid: { at: string; lines: Order['lines'] } | null }[])
+    .filter((m) => m.customerId === customerId && m.linkedAfterPayment && m.paid)
+    .map((m) => ({ at: m.paid!.at, earned: stampsOf(m.paid!.lines), redeemed: 0 })))
+}
+
 export async function balanceOf(c: CustomerDoc) {
-  return stampBalance(movesOf(await paidOrders(c.id), c))
+  const [orders, groupMoves] = await Promise.all([paidOrders(c.id), lateGroupMoves(c.id)])
+  return stampBalance([...movesOf(orders, c), ...groupMoves])
 }
 
 /** Premios ya reservados en pedidos sin pagar (para no usar el mismo premio dos veces). */
 async function pendingRewards(customerId: string) {
   const docs = await col(COLLECTIONS.orders).find({ customerId, status: 'pending' }).toArray()
   const fresh = Date.now() - 15 * 60_000
-  return fromDocs<Order>(docs).filter((o) => Date.parse(o.createdAt) > fresh && o.lines.some((l) => l.type !== 'product' && l.reward)).length
+  const inOrders = fromDocs<Order>(docs).filter((o) => Date.parse(o.createdAt) > fresh && o.lines.some((l) => l.type !== 'product' && l.reward)).length
+  // En pedidos de grupo abiertos: el premio queda reservado desde que paga su parte.
+  const groups = (await col(COLLECTIONS.groupOrders).find({ status: { $in: ['open', 'closing'] } }).toArray()) as unknown as {
+    members: { customerId: string | null; paid: { reward: boolean } | null }[]
+  }[]
+  const inGroups = groups.reduce((n, g) => n + g.members.filter((m) => m.customerId === customerId && m.paid?.reward).length, 0)
+  return inOrders + inGroups
+}
+
+/** Lo que pagó en un pedido de grupo ya salió a la cocina: suma sus sellos (y usa su premio). */
+export async function creditGroupStamps(customerId: string, earned: number, redeemed: number) {
+  const c = await customerById(customerId)
+  if (!c || (!earned && !redeemed)) return
+  const move: StampMove = { at: nowIso(), earned, redeemed }
+  await col(COLLECTIONS.customers).updateOne({ _id: customerId }, { $push: { adjustments: move } as never })
+  changed(customerId)
 }
 
 /** ¿Puede usar un premio en un pedido nuevo? */
@@ -253,6 +278,17 @@ export async function deleteCustomer(id: string) {
   await col(COLLECTIONS.orders).updateMany({ customerId: id }, { $set: { customerId: null } })
   await col(COLLECTIONS.customerSessions).deleteMany({ customerId: id })
   await col(COLLECTIONS.winback).deleteMany({ customerId: id })
+  // Su mail sale también del registro de mails enviados y de los códigos para entrar.
+  const c = await customerById(id)
+  if (c) {
+    await col(COLLECTIONS.mailLog).deleteMany({ to: c.email })
+    await col(COLLECTIONS.loginCodes).deleteOne({ _id: c.email })
+  }
+  // Y de los pedidos de grupo: su parte queda sin cuenta.
+  const groups = (await col(COLLECTIONS.groupOrders).find({}).toArray()) as unknown as { _id: string; members: { customerId: string | null }[] }[]
+  for (const g of groups.filter((x) => x.members?.some((m) => m.customerId === id))) {
+    await col(COLLECTIONS.groupOrders).updateOne({ _id: g._id }, { $set: { members: g.members.map((m) => (m.customerId === id ? { ...m, customerId: null } : m)) } })
+  }
   await col(COLLECTIONS.customers).deleteOne({ _id: id })
 }
 
@@ -339,7 +375,7 @@ export async function listCustomers(): Promise<CustomerRow[]> {
   const customers = fromDocs<CustomerDoc>(await col(COLLECTIONS.customers).find({}, { sort: { createdAt: -1 }, limit: 2000 }).toArray())
   return Promise.all(customers.map(async (c) => {
     const orders = await paidOrders(c.id)
-    const b = stampBalance(movesOf(orders, c))
+    const b = stampBalance([...movesOf(orders, c), ...(await lateGroupMoves(c.id))])
     const last = orders.map((o) => o.paidAt!).sort().at(-1) ?? null
     const winbackAsked = !!last && c.winbackOrderAt === last
     return {

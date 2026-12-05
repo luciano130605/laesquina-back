@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { UpdateFilter } from 'mongodb'
 import { col, COLLECTIONS, type Doc } from '../db/mongo.js'
 import { logger } from '../lib/logger.js'
@@ -38,6 +39,41 @@ const MIGRATIONS: { id: string; run: () => Promise<void> }[] = [
         { name: 'Premium + bebida', description: 'Crudo y queso con gaseosa' },
         { $set: { description: 'Cualquier sánguche premium con gaseosa o agua' } },
       )
+    },
+  },
+  {
+    // Menú nuevo: aderezos (sin cargo) y toppings nuevos (vuelven las aceitunas; sale el huevo).
+    // Incluye 1 fiambre y 2 toppings: cada fiambre de más suma $1.500 y cada topping de más, $1.000.
+    id: '2026-12-aderezos-y-extras',
+    async run() {
+      const groups = col(COLLECTIONS.groups)
+      const options = col(COLLECTIONS.options)
+      await groups.updateOne({ name: 'Fiambre' }, { $set: { maxSelect: 0, included: 1, extraPrice: 1500 } })
+      await groups.updateOne({ name: 'Toppings' }, { $set: { maxSelect: 0, included: 2, extraPrice: 1000 } })
+      const queso = await groups.findOne({ name: 'Queso' })
+      let aderezos = await groups.findOne({ name: 'Aderezos' })
+      if (!aderezos) {
+        const at = ((queso?.position as number | undefined) ?? 2) + 1
+        // Hace lugar después del queso (los toppings quedan al final).
+        await groups.updateMany({ position: { $gte: at } }, { $inc: { position: 1 } })
+        await groups.insertOne({ _id: randomUUID(), name: 'Aderezos', minSelect: 0, maxSelect: 0, position: at })
+        aderezos = await groups.findOne({ name: 'Aderezos' })
+      }
+      const ensure = async (groupId: string, names: string[]) => {
+        for (const [i, name] of names.entries()) {
+          if (await options.findOne({ groupId, name })) continue
+          await options.insertOne({ _id: randomUUID(), groupId, name, price: 0, available: true, position: i })
+        }
+      }
+      await ensure(aderezos!._id as string, ['Manteca', 'Queso crema', 'Mayonesa', 'Mostaza', 'Ketchup'])
+      const toppings = await groups.findOne({ name: 'Toppings' })
+      if (toppings) {
+        await ensure(toppings._id as string, ['Lechuga', 'Tomate', 'Rúcula', 'Palta', 'Queso en hebras', 'Aceitunas', 'Pickles'])
+        for (const o of await options.find({ groupId: toppings._id, name: 'Huevo' }).toArray()) {
+          await options.deleteOne({ _id: o._id })
+          await col(COLLECTIONS.presets).updateMany({}, { $pull: { optionIds: o._id } } as unknown as UpdateFilter<Doc>)
+        }
+      }
     },
   },
 ]

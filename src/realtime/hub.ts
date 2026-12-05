@@ -15,7 +15,7 @@ import { logger } from '../lib/logger.js'
  * adentro). Con los demás, cada pantalla vuelve a pedir lo suyo a la API, que controla los permisos.
  * Así nadie puede enterarse de pedidos ajenos escuchando el socket.
  */
-export type LiveEvent = 'changed' | 'catalog' | 'team' | 'promos' | 'customers' | 'cuenta'
+export type LiveEvent = 'changed' | 'catalog' | 'team' | 'promos' | 'customers' | 'cuenta' | 'grupo'
 
 type Client = WebSocket & { alive: boolean; staff: boolean; ip: string; customerId: string | null }
 
