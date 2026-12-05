@@ -76,6 +76,16 @@ const MIGRATIONS: { id: string; run: () => Promise<void> }[] = [
       }
     },
   },
+  {
+    // Los pedidos de grupo de la primera versión no tienen integrantes: se cierran para que
+    // la cuenta, "Mis pedidos" y los avisos no los lean como grupos nuevos.
+    id: '2026-12-grupos-v1-cerrados',
+    run: async () => {
+      const groups = col(COLLECTIONS.groupOrders)
+      await groups.updateMany({ members: { $exists: false }, status: { $in: ['open', 'sending'] } }, { $set: { status: 'expired' } })
+      await groups.updateMany({ members: { $exists: false } }, { $set: { members: [], v1: true } })
+    },
+  },
 ]
 
 export async function runMigrations() {

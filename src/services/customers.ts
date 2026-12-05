@@ -197,9 +197,9 @@ async function pendingRewards(customerId: string) {
   const inOrders = fromDocs<Order>(docs).filter((o) => Date.parse(o.createdAt) > fresh && o.lines.some((l) => l.type !== 'product' && l.reward)).length
   // En pedidos de grupo abiertos: el premio queda reservado desde que paga su parte.
   const groups = (await col(COLLECTIONS.groupOrders).find({ status: { $in: ['open', 'closing'] } }).toArray()) as unknown as {
-    members: { customerId: string | null; paid: { reward: boolean } | null }[]
+    members?: { customerId: string | null; paid: { reward: boolean } | null }[]
   }[]
-  const inGroups = groups.reduce((n, g) => n + g.members.filter((m) => m.customerId === customerId && m.paid?.reward).length, 0)
+  const inGroups = groups.reduce((n, g) => n + (g.members ?? []).filter((m) => m.customerId === customerId && m.paid?.reward).length, 0)
   return inOrders + inGroups
 }
 

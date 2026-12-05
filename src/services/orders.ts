@@ -222,7 +222,7 @@ type GroupPushMember = { id: string; name: string; pushSubs?: PushSubscriptionJS
 async function pushGroupReady(order: OrderDoc) {
   try {
     const g = (await col(COLLECTIONS.groupOrders).findOne({ _id: order.groupId! })) as unknown as { members: GroupPushMember[]; pickerId: string | null } | null
-    if (!g) return
+    if (!g?.members) return
     const picker = g.members.find((m) => m.id === g.pickerId)
     const shop = await getShop()
     await Promise.all(g.members.map((m) => {
