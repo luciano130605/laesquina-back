@@ -334,6 +334,14 @@ export async function ratings(): Promise<Order[]> {
 
 // ---------- Mercado Pago ----------
 
+/** "Clásico x2, Sánguche armado, Coca 500" para el resumen de Mercado Pago. */
+function linesSummary(lines: OrderLine[]) {
+  return lines.map((l) => {
+    const name = l.type === 'sandwich' ? l.preset ?? 'Sánguche armado' : l.name
+    return l.qty > 1 ? `${name} x${l.qty}` : name
+  }).join(', ')
+}
+
 /** El cliente quiere pagar desde el celular: creamos (o reusamos) el link de pago. */
 export async function startMpCheckout(id: string): Promise<{ url: string }> {
   if (!mpAvailable()) throw new HttpError(503, 'El pago con Mercado Pago no está disponible. Pagá en la caja.')
@@ -346,10 +354,14 @@ export async function startMpCheckout(id: string): Promise<{ url: string }> {
   const shop = await getShop()
   let pref
   try {
+    const customer = o.customerId ? await col(COLLECTIONS.customers).findOne({ _id: o.customerId }) : null
     pref = await createPreference({
       orderId: o.id,
       number: o.number,
       title: `${shop.name} · Pedido #${o.number}`,
+      description: linesSummary(o.lines),
+      pictureUrl: shop.logoUrl?.startsWith('https://') ? shop.logoUrl : `${env.FRONT_URL}/icon-512.png`,
+      payer: customer ? { email: customer.email as string, name: customer.name as string } : undefined,
       amount: o.total,
       returnUrl: `${env.FRONT_URL}/pedido/${o.id}?mp=1`,
       notificationUrl: `${env.API_URL}/webhooks/mercadopago`,

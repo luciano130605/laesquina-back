@@ -34,6 +34,12 @@ export type PreferenceInput = {
   amount: number
   returnUrl: string
   notificationUrl: string
+  /** Qué lleva el pedido ("Clásico x2, Coca 500"): Mercado Pago lo muestra en el resumen. */
+  description?: string
+  /** Imagen cuadrada (logo del local) que aparece al lado del pedido. */
+  pictureUrl?: string
+  /** Si el cliente tiene cuenta: Mercado Pago le completa el mail. */
+  payer?: { email: string; name?: string }
 }
 
 /** Crea la "preferencia" de pago y devuelve el link al checkout. */
@@ -42,7 +48,17 @@ export async function createPreference(input: PreferenceInput) {
     'POST',
     '/checkout/preferences',
     {
-      items: [{ id: input.orderId, title: input.title, quantity: 1, unit_price: input.amount, currency_id: 'ARS' }],
+      items: [{
+        id: input.orderId, title: input.title, quantity: 1, unit_price: input.amount, currency_id: 'ARS',
+        category_id: 'food',
+        ...(input.description ? { description: input.description.slice(0, 250) } : {}),
+        ...(input.pictureUrl ? { picture_url: input.pictureUrl } : {}),
+      }],
+      ...(input.payer ? { payer: { email: input.payer.email, ...(input.payer.name ? { name: input.payer.name } : {}) } } : {}),
+      // Una pantalla más corta: sin Rapipago/Pago Fácil (el pedido vence en 15 min) y sin cuotas.
+      payment_methods: { excluded_payment_types: [{ id: 'ticket' }, { id: 'atm' }], installments: 1 },
+      // Aprobado o rechazado al toque, sin pagos "pendientes" que dejan el pedido en el aire.
+      binary_mode: true,
       external_reference: input.orderId,
       back_urls: { success: input.returnUrl, failure: input.returnUrl, pending: input.returnUrl },
       auto_return: 'approved',
